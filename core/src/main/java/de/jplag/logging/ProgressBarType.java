@@ -4,20 +4,14 @@ package de.jplag.logging;
  * The available processes. Used as a hint for the ui, which step JPlag is currently performing.
  */
 public enum ProgressBarType {
-    LOADING("Loading Submissions", false),
-    PARSING("Parsing Submissions", false),
-    TOKEN_SEQUENCE_CREATION("Preparing Submissions", false),
-    COMPARING("Comparing Submission Pairs", false),
-    MATCH_MERGING("Merging Matched Subsequences ", false),
-    TOKEN_SEQUENCE_NORMALIZATION("Normalizing Token Sequences", false),
-    CLUSTERING("Finding Clusters ", true);
+    LOADING("Loading Submissions  "),
+    PARSING("Parsing Submissions  "),
+    COMPARING("Comparing Submissions");
 
     private final String defaultText;
-    private final boolean isIdleBar;
 
-    ProgressBarType(String defaultText, boolean isIdleBar) {
+    ProgressBarType(String defaultText) {
         this.defaultText = defaultText;
-        this.isIdleBar = isIdleBar;
     }
 
     /**
@@ -25,12 +19,5 @@ public enum ProgressBarType {
      */
     public String getDefaultText() {
         return defaultText;
-    }
-
-    /**
-     * @return True, if this bar should be rendered as an idle bar instead.
-     */
-    public boolean isIdleBar() {
-        return isIdleBar;
     }
 }

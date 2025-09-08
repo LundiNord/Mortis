@@ -1,11 +1,11 @@
 import { store } from '@/stores/store'
-import { ReportFileHandler } from '@/model/fileHandling/ReportFileHandler'
+import { ZipFileHandler } from '@/model/fileHandling/ZipFileHandler'
 
 /**
  * This class provides some basic functionality for the factories.
  */
 export class BaseFactory {
-  public static readonly reportFileName = 'results.jplag'
+  public static zipFileName = 'results.zip'
 
   /**
    * Returns the content of a file through the stored loading type.
@@ -14,32 +14,32 @@ export class BaseFactory {
    * @throws Error if the file could not be found
    */
   protected static async getFile(path: string): Promise<string> {
-    let storeFile = this.getFileFromStore(path)
-    if (storeFile != undefined) {
-      return storeFile
+    if (import.meta.env.MODE == 'demo') {
+      await new ZipFileHandler().handleFile(await this.getLocalFile('example.zip'))
+      return this.getFileFromStore(path)
     }
-
-    if (await this.useLocalReportFileMode()) {
-      await new ReportFileHandler().handleFile(await this.getLocalFile(this.reportFileName))
-    } else if (import.meta.env.MODE == 'demo' || import.meta.env.MODE == 'dev-demo') {
-      await new ReportFileHandler().handleFile(await this.getLocalFile('example.jplag'))
+    if (store().state.localModeUsed) {
+      return await (await this.getLocalFile(`/files/${path}`)).text()
+    } else if (store().state.zipModeUsed) {
+      return this.getFileFromStore(path)
+    } else if (store().state.singleModeUsed) {
+      return store().state.singleFillRawContent
+    } else if (await this.useLocalZipMode()) {
+      await new ZipFileHandler().handleFile(await this.getLocalFile(this.zipFileName))
+      store().setLoadingType('zip')
+      return this.getFileFromStore(path)
     }
-
-    storeFile = this.getFileFromStore(path)
-    if (storeFile != undefined) {
-      return storeFile
-    }
-    throw new Error(`Could not find ${path} report files.`)
+    throw new Error('No loading type specified')
   }
 
-  private static getFileFromStore(path: string): string | undefined {
+  private static getFileFromStore(path: string): string {
     const index = Object.keys(store().state.files).find((name) => name.endsWith(path))
     if (index == undefined) {
-      return undefined
+      throw new Error(`Could not find ${path} in zip file.`)
     }
     const file = store().state.files[index]
     if (file == undefined) {
-      return undefined
+      throw new Error(`Could not load ${path}.`)
     }
     return file
   }
@@ -64,14 +64,12 @@ export class BaseFactory {
     }
   }
 
-  public static async useLocalReportFileMode() {
+  public static async useLocalZipMode() {
     try {
-      await this.getLocalFile(this.reportFileName)
+      await this.getLocalFile(this.zipFileName)
       return true
-      /* eslint-disable @typescript-eslint/no-unused-vars */
     } catch (e) {
       return false
     }
-    /* eslint-enable @typescript-eslint/no-unused-vars */
   }
 }

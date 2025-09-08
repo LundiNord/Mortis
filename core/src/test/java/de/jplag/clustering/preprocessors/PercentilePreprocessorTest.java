@@ -8,24 +8,24 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class PercentilePreprocessorTest extends PreprocessingTestBase {
+public class PercentilePreprocessorTest extends PreprocessingTestBase {
 
     PercentileThresholdProcessor preprocessor;
 
     @BeforeEach
-    void init() {
+    public void init() {
         preprocessor = new PercentileThresholdProcessor(0.5);
     }
 
     @Test
-    void satisfiesInterface() {
+    public void satisfiesInterface() {
         double[][] original = createTestData();
         double[][] result = preprocessor.preprocessSimilarities(original);
-        isValidPreprocessing(original, result, preprocessor::originalIndexOf);
+        validPreprocessing(original, result, preprocessor::originalIndexOf);
     }
 
     @Test
-    void removedBelowPercentile() {
+    public void removedBelowPercentile() {
         double[][] original = createTestData();
         double[][] result = preprocessor.preprocessSimilarities(original);
         withAllValues(preprocessor, original, result, (originalValue, preprocessed) -> {

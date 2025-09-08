@@ -1,137 +1,144 @@
 <template>
   <div
-    class="grid grid-cols-1 grid-rows-[auto_auto] gap-5 md:grid-cols-2 md:grid-rows-1 md:overflow-hidden print:grid-cols-1 print:grid-rows-[auto_auto]"
+    class="absolute bottom-0 left-0 right-0 top-0 flex flex-row space-x-5 p-5 pb-7 print:flex-col print:space-x-0 print:space-y-2 print:p-0"
   >
-    <Container class="infoContainer print:border-none!">
+    <Container class="infoContainer print:!border-none">
       <h2>Run Options:</h2>
 
-      <ScrollableComponent class="grow px-4 pt-2">
-        <div class="space-y-2">
+      <ScrollableComponent class="flex-grow px-4 pt-2">
+        <div v-if="options == undefined">
+          <TextInformation label="Submission Directory" class="pb-1">{{
+            overview.submissionFolderPath.join(', ')
+          }}</TextInformation>
+          <TextInformation label="Basecode Directory" class="pb-1">{{
+            overview.baseCodeFolderPath
+          }}</TextInformation>
+          <TextInformation label="Language" class="pb-1">{{ overview.language }}</TextInformation>
+          <TextInformation label="File Extensions" class="pb-1">{{
+            overview.fileExtensions.join(', ')
+          }}</TextInformation>
+          <TextInformation label="Min Token Match" class="pb-1">{{
+            overview.matchSensitivity
+          }}</TextInformation>
+          <TextInformation label="Result File Name">{{
+            store().state.uploadedFileName
+          }}</TextInformation>
+        </div>
+
+        <div v-else class="space-y-2">
           <TextInformation label="Language">{{ options.language }}</TextInformation>
-          <TextInformation label="Min Token Match">{{ options.minimumTokenMatch }}</TextInformation>
+          <TextInformation label="Min Token Match">{{ options.minTokenMatch }}</TextInformation>
           <TextInformation label="Submission Directories">{{
             options.submissionDirectories.join(', ')
           }}</TextInformation>
           <TextInformation label="Old Directories">{{
-            options.oldSubmissionDirectories.join(', ')
+            options.oldDirectories.join(', ')
           }}</TextInformation>
-          <TextInformation label="Base Directory">{{
-            options.baseCodeSubmissionDirectory
-          }}</TextInformation>
+          <TextInformation label="Base Directory">{{ options.baseDirectory }}</TextInformation>
           <TextInformation label="Subdirectory Name">{{
-            options.subdirectoryName
+            options.subDirectoryName
           }}</TextInformation>
-          <TextInformation label="File Extensions">{{
+          <TextInformation label="File Suffixes">{{
             options.fileSuffixes.join(', ')
           }}</TextInformation>
           <TextInformation label="Exclusion File Name">{{
             options.exclusionFileName
           }}</TextInformation>
           <TextInformation label="Similarity Metric">{{
-            options.similarityMetric.longName
+            metricToolTips[options.similarityMetric].longName
           }}</TextInformation>
           <TextInformation label="Similarity Threshold">{{
             options.similarityThreshold
           }}</TextInformation>
           <TextInformation label="Max Comparison Count">{{
-            options.maximumNumberOfComparisons
+            options.maxNumberComparisons
           }}</TextInformation>
           <TextInformation label="Result File Name">{{
             store().state.uploadedFileName
           }}</TextInformation>
 
-          <div v-if="options.clusteringOptions.enabled" class="mt-5! space-y-2">
+          <div class="!mt-5 space-y-2" v-if="options.clusterOptions.enabled">
             <h3 class="font-bold">Clustering:</h3>
             <TextInformation label="Similarity Metric">{{
-              options.clusteringOptions.similarityMetric.longName
+              metricToolTips[options.clusterOptions.similarityMetric].longName
             }}</TextInformation>
             <TextInformation label="Algorithm">{{
-              options.clusteringOptions.algorithm
+              options.clusterOptions.algorithm
             }}</TextInformation>
 
             <div
-              v-if="options.clusteringOptions.algorithm.toLowerCase() == 'spectral'"
+              v-if="options.clusterOptions.algorithm.toLowerCase() == 'spectral'"
               class="space-y-2"
             >
               <TextInformation label="Spectral Bandwidth">{{
-                options.clusteringOptions.spectralKernelBandwidth
+                options.clusterOptions.spectralBandwidth
               }}</TextInformation>
-              <TextInformation label="Spectral Gaussian Process Variance">{{
-                options.clusteringOptions.spectralGaussianProcessVariance
+              <TextInformation label="Spectral Gausssian Process Variance">{{
+                options.clusterOptions.spectralGaussianProcessVariance
               }}</TextInformation>
               <TextInformation label="Spectral Min Runs">{{
-                options.clusteringOptions.spectralMinRuns
+                options.clusterOptions.spectralMinRuns
               }}</TextInformation>
               <TextInformation label="Spectral Max Runs">{{
-                options.clusteringOptions.spectralMaxRuns
+                options.clusterOptions.spectralMaxRuns
               }}</TextInformation>
               <TextInformation label="K-Means Iterations">{{
-                options.clusteringOptions.spectralMaxKMeansIterationPerRun
+                options.clusterOptions.spectralMaxKMeansIterations
               }}</TextInformation>
             </div>
 
-            <TextInformation v-else label="Agglomerative Threshold">{{
-              options.clusteringOptions.agglomerativeThreshold
+            <TextInformation v-else label="Agglomerative Treshold">{{
+              options.clusterOptions.agglomerativeThreshold
             }}</TextInformation>
 
             <TextInformation label="Preprocessor">{{
-              options.clusteringOptions.preprocessor
+              options.clusterOptions.preprocessor
             }}</TextInformation>
             <TextInformation label="Preprocessor Threshold">{{
-              options.clusteringOptions.preprocessorThreshold
+              options.clusterOptions.preprocessorThreshold
             }}</TextInformation>
             <TextInformation label="Preprocessor Percentile">{{
-              options.clusteringOptions.preprocessorPercentile
+              options.clusterOptions.preprocessorPercentile
             }}</TextInformation>
             <TextInformation label="Inter Cluster Similarity">{{
-              options.clusteringOptions.agglomerativeInterClusterSimilarity
+              options.clusterOptions.interClusterSimilarity
             }}</TextInformation>
           </div>
 
-          <div v-if="options.mergingOptions.enabled" class="mt-5 space-y-2">
+          <div class="mt-5 space-y-2" v-if="options.mergingOptions.enabled">
             <h3 class="font-bold">Match Merging:</h3>
             <TextInformation label="Min Neighbor Length">{{
-              options.mergingOptions.minimumNeighborLength
+              options.mergingOptions.minNeighborLength
             }}</TextInformation>
             <TextInformation label="Max Gap Size"
-              >{{ options.mergingOptions.maximumGapSize }} }}</TextInformation
-            >
-            <TextInformation label="Min Required Merges"
-              >{{ options.mergingOptions.minimumRequiredMerges }} }}</TextInformation
+              >{{ options.mergingOptions.maxGapSize }} }}</TextInformation
             >
           </div>
         </div>
       </ScrollableComponent>
     </Container>
 
-    <Container class="infoContainer print:border-none!">
+    <Container class="infoContainer print:!border-none">
       <h2>Run Data:</h2>
 
-      <ScrollableComponent class="grow px-4 pt-2">
+      <ScrollableComponent class="flex-grow px-4 pt-2">
         <TextInformation label="Date of Execution" class="pb-1">{{
-          runInformation.dateOfExecution
+          overview.dateOfExecution
         }}</TextInformation>
         <TextInformation label="Execution Duration" class="pb-1"
-          >{{ runInformation.executionTime }} ms</TextInformation
+          >{{ overview.durationOfExecution }} ms</TextInformation
         >
         <TextInformation label="Total Submissions" class="pb-1">{{
           store().getSubmissionIds.length
         }}</TextInformation>
         <TextInformation label="Total Comparisons" class="pb-1">{{
-          runInformation.totalComparisons
+          overview.totalComparisons
         }}</TextInformation>
         <TextInformation label="Shown Comparisons" class="pb-1">{{
-          shownComparisons
+          overview.shownComparisons
         }}</TextInformation>
         <TextInformation label="Missing Comparisons" class="pb-1">{{
-          missingComparisons
-        }}</TextInformation>
-        <TextInformation label="Failed Submissions" class="pb-1">{{
-          runInformation.failedSubmissions.length > 0
-            ? runInformation.failedSubmissions
-                .map((s) => `${s.submissionId} (${stringifySubmissionState(s.submissionState)})`)
-                .join(', ')
-            : 'None'
+          overview.missingComparisons
         }}</TextInformation>
       </ScrollableComponent>
     </Container>
@@ -143,34 +150,23 @@ import Container from '@/components/ContainerComponent.vue'
 import TextInformation from '@/components/TextInformation.vue'
 import ScrollableComponent from '@/components/ScrollableComponent.vue'
 import { store } from '@/stores/store'
-import { computed, onErrorCaptured, type PropType } from 'vue'
+import { Overview } from '@/model/Overview'
+import { onErrorCaptured, type PropType } from 'vue'
 import { redirectOnError } from '@/router'
 import type { CliOptions } from '@/model/CliOptions'
-import type { RunInformation, SubmissionState } from '@/model/RunInformation'
+import { metricToolTips } from '@/model/MetricType'
 
-const props = defineProps({
-  runInformation: {
-    type: Object as PropType<RunInformation>,
+defineProps({
+  overview: {
+    type: Object as PropType<Overview>,
     required: true
   },
   options: {
     type: Object as PropType<CliOptions>,
-    required: true
-  },
-  topComparisonsCount: {
-    type: Number,
-    required: true
+    // @deprecated since 5.0.0. When pre 5.0.0 format is no longer supported this can be made required
+    required: false
   }
 })
-
-const shownComparisons = computed(() => props.topComparisonsCount)
-const missingComparisons = computed(
-  () => props.runInformation.totalComparisons - shownComparisons.value
-)
-
-function stringifySubmissionState(reason: SubmissionState) {
-  return reason.toString().replace(/_/g, ' ').toLowerCase()
-}
 
 onErrorCaptured((error) => {
   redirectOnError(error, 'Error displaying information:\n', 'OverviewView', 'Back to overview')
@@ -178,10 +174,8 @@ onErrorCaptured((error) => {
 })
 </script>
 
-<style scoped>
-@reference "../style.css";
-
+<style scoped lang="postcss">
 .infoContainer {
-  @apply flex flex-col overflow-hidden print:min-h-fit print:overflow-visible;
+  @apply flex max-h-0 min-h-full flex-1 flex-col overflow-hidden print:max-h-none print:min-h-0 print:flex-none;
 }
 </style>

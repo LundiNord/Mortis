@@ -7,7 +7,6 @@
         <version>${revision}</version>
     </parent>
     <artifactId>c</artifactId>
-    <name>JPlag: C Language Module</name>
 
     <build>
         <plugins>

@@ -61,6 +61,8 @@ public class GaussianProcess {
         return out;
     }
 
+    private static final double SQRT_5 = Math.sqrt(5);
+
     /**
      * Fit Gaussian Process using a matern kernel.
      * @param observedCoordinates TODO DOCUMENTATION MISSING
@@ -72,9 +74,8 @@ public class GaussianProcess {
      */
     public static GaussianProcess fit(List<RealVector> observedCoordinates, double[] observations, double noise, boolean normalize,
             double[] lengthScale) {
-        if (observedCoordinates.isEmpty()) {
+        if (observedCoordinates.isEmpty())
             throw new IllegalArgumentException("Observed coordinates are empty");
-        }
         if (observedCoordinates.size() != observations.length) {
             throw new IllegalArgumentException(MessageFormat.format("Observed coordinates and observations are of different dimensions {0} and {1}",
                     observedCoordinates.size(), observations.length));
@@ -141,7 +142,7 @@ public class GaussianProcess {
 
     private static double maternKernel(RealVector left, RealVector right, RealVector lengthScale) {
         double dist = left.ebeDivide(lengthScale).getDistance(right.ebeDivide(lengthScale));
-        dist *= Math.sqrt(5);
+        dist *= SQRT_5;
         return (1 + dist) * Math.exp(-dist);
     }
 
@@ -175,22 +176,19 @@ public class GaussianProcess {
         int[] mindCharPos = DoubleStream.of(mean).mapToInt(toCharPos).toArray();
 
         for (int i = 0; i < width; i++) {
-            if (upperCharPos[i] > 0 && upperCharPos[i] < height) {
+            if (upperCharPos[i] > 0 && upperCharPos[i] < height)
                 out[upperCharPos[i]][i] = '-';
-            }
-            if (lowerCharPos[i] > 0 && lowerCharPos[i] < height) {
+            if (lowerCharPos[i] > 0 && lowerCharPos[i] < height)
                 out[lowerCharPos[i]][i] = '-';
-            }
-            if (mindCharPos[i] > 0 && mindCharPos[i] < height) {
+            if (mindCharPos[i] > 0 && mindCharPos[i] < height)
                 out[mindCharPos[i]][i] = '+';
-            }
         }
 
         StringBuilder stringBuilder = new StringBuilder();
         for (int i = 0; i < height; i++) {
             stringBuilder.append(out[i]);
             if (i < 98) {
-                stringBuilder.append(System.lineSeparator());
+                stringBuilder.append('\n');
             }
         }
         return stringBuilder.toString();

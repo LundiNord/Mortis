@@ -6,38 +6,48 @@ import java.util.Set;
 
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 
 /**
  * This represents the Rust language as a language supported by JPlag.
  */
-@MetaInfServices(Language.class)
-public class RustLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class RustLanguage implements de.jplag.Language {
+
+    protected static final String[] FILE_EXTENSIONS = {".rs"};
+    private static final String NAME = "Rust Language Module";
+    private static final String IDENTIFIER = "rust";
+    private static final int MINIMUM_TOKEN_MATCH = 8;
+
+    private final RustParserAdapter parserAdapter;
+
+    public RustLanguage() {
+        this.parserAdapter = new RustParserAdapter();
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".rs");
+    public String[] suffixes() {
+        return FILE_EXTENSIONS;
     }
 
     @Override
     public String getName() {
-        return "Rust";
+        return NAME;
     }
 
     @Override
     public String getIdentifier() {
-        return "rust";
+        return IDENTIFIER;
     }
 
     @Override
     public int minimumTokenMatch() {
-        return 8;
+        return MINIMUM_TOKEN_MATCH;
     }
 
     @Override
     public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new RustParserAdapter().parse(files);
+        return parserAdapter.parse(files);
     }
 }

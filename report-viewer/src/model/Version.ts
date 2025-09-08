@@ -4,11 +4,9 @@ import versionJson from '@/version.json'
  * Version of the report viewer.
  */
 export class Version {
-  private readonly major: number
-  private readonly minor: number
-  private readonly patch: number
-
-  public static readonly ERROR_VERSION = new Version(-1, -1, -1)
+  private major: number
+  private minor: number
+  private patch: number
 
   constructor(major: number, minor: number, patch: number) {
     this.major = major
@@ -17,9 +15,6 @@ export class Version {
   }
 
   public toString(): string {
-    if (this.isDevVersion()) {
-      return 'dev'
-    }
     return this.major + '.' + this.minor + '.' + this.patch
   }
 
@@ -41,16 +36,11 @@ export class Version {
     return this.major < 0 || this.minor < 0 || this.patch < 0
   }
 
-  public static fromJsonField(
-    versionField:
-      | Record<string, number>
-      | { major: number; minor: number; patch: number }
-      | undefined
-  ): Version {
+  public static fromJsonField(versionField: Record<string, number> | undefined): Version {
     if (versionField) {
       return new Version(versionField.major, versionField.minor, versionField.patch)
     }
-    return Version.ERROR_VERSION
+    return new Version(-1, -1, -1)
   }
 }
 

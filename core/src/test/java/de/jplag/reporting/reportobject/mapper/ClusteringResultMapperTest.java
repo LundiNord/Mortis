@@ -14,11 +14,11 @@ import de.jplag.Submission;
 import de.jplag.clustering.Cluster;
 import de.jplag.clustering.ClusteringResult;
 
-class ClusteringResultMapperTest {
+public class ClusteringResultMapperTest {
     private final ClusteringResultMapper clusteringResultMapper = new ClusteringResultMapper(Submission::getName);
 
     @Test
-    void test() {
+    public void test() {
         // given
         JPlagResult resultMock = mock(JPlagResult.class);
         Cluster<Submission> cluster1 = createClusterWith(0.2, 0.4, "1", "2");

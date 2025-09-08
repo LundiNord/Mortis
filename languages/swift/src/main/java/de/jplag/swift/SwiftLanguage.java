@@ -6,38 +6,48 @@ import java.util.Set;
 
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 
 /**
  * This represents the Swift language as a language supported by JPlag.
  */
-@MetaInfServices(Language.class)
-public class SwiftLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class SwiftLanguage implements de.jplag.Language {
+
+    private static final String IDENTIFIER = "swift";
+
+    private static final String NAME = "Swift Parser";
+    private static final int DEFAULT_MIN_TOKEN_MATCH = 8;
+    private static final String[] FILE_EXTENSIONS = {".swift"};
+    private final SwiftParserAdapter parserAdapter;
+
+    public SwiftLanguage() {
+        this.parserAdapter = new SwiftParserAdapter();
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".swift");
+    public String[] suffixes() {
+        return FILE_EXTENSIONS;
     }
 
     @Override
     public String getName() {
-        return "Swift";
+        return NAME;
     }
 
     @Override
     public String getIdentifier() {
-        return "swift";
+        return IDENTIFIER;
     }
 
     @Override
     public int minimumTokenMatch() {
-        return 8;
+        return DEFAULT_MIN_TOKEN_MATCH;
     }
 
     @Override
     public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new SwiftParserAdapter().parse(files);
+        return parserAdapter.parse(files);
     }
 }

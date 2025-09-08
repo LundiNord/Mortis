@@ -13,11 +13,11 @@ import de.jplag.reporting.jsonfactory.ComparisonReportWriter;
 import de.jplag.reporting.reportobject.writer.DummyResultWriter;
 import de.jplag.reporting.reportobject.writer.JPlagResultWriter;
 
-class ComparisonReportWriterTest extends TestBase {
+public class ComparisonReportWriterTest extends TestBase {
     private final JPlagResultWriter fileWriter = new DummyResultWriter();
 
     @Test
-    void firsLevelOfLookupMapComplete() throws ExitException {
+    public void firsLevelOfLookupMapComplete() throws ExitException {
         JPlagResult result = runJPlagWithDefaultOptions("PartialPlagiarism");
         var mapper = new ComparisonReportWriter(Submission::getName, fileWriter);
 
@@ -27,7 +27,7 @@ class ComparisonReportWriterTest extends TestBase {
     }
 
     @Test
-    void secondLevelOfLookupMapComplete() throws ExitException {
+    public void secondLevelOfLookupMapComplete() throws ExitException {
         JPlagResult result = runJPlagWithDefaultOptions("PartialPlagiarism");
         var mapper = new ComparisonReportWriter(Submission::getName, fileWriter);
 

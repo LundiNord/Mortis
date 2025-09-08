@@ -1,34 +1,34 @@
 package de.jplag.cpp;
 
-import java.io.File;
-import java.util.List;
-import java.util.Set;
-
 import org.kohsuke.MetaInfServices;
 
 import de.jplag.Language;
-import de.jplag.ParsingException;
-import de.jplag.Token;
+import de.jplag.antlr.AbstractAntlrLanguage;
 
 /**
  * The entry point for the ANTLR parser based C++ language module.
  */
 @MetaInfServices(Language.class)
-public class CPPLanguage implements Language {
+public class CPPLanguage extends AbstractAntlrLanguage {
+    private static final String IDENTIFIER = "cpp";
+
+    public CPPLanguage() {
+        super(new CPPParserAdapter());
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".cpp", ".cxx", ".c++", ".c", ".cc", ".h", ".hpp", ".hh", ".hxx");
+    public String[] suffixes() {
+        return new String[] {".cpp", ".CPP", ".cxx", ".CXX", ".c++", ".C++", ".c", ".C", ".cc", ".CC", ".h", ".H", ".hpp", ".HPP", ".hh", ".HH"};
     }
 
     @Override
     public String getName() {
-        return "C++";
+        return "C++ Parser";
     }
 
     @Override
     public String getIdentifier() {
-        return "cpp";
+        return IDENTIFIER;
     }
 
     @Override
@@ -44,15 +44,5 @@ public class CPPLanguage implements Language {
     @Override
     public boolean supportsNormalization() {
         return true;
-    }
-
-    @Override
-    public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new CPPParserAdapter().parse(files);
-    }
-
-    @Override
-    public boolean hasPriority() {
-        return true; // Priority over the C language module.
     }
 }

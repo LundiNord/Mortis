@@ -1,43 +1,40 @@
 package de.jplag.csharp;
 
-import java.io.File;
-import java.util.List;
-import java.util.Set;
-
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
-import de.jplag.ParsingException;
-import de.jplag.Token;
+import de.jplag.antlr.AbstractAntlrLanguage;
 
 /**
  * C# language with full support of C# 6 features and below.
  */
-@MetaInfServices(Language.class)
-public class CSharpLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class CSharpLanguage extends AbstractAntlrLanguage {
+    private static final String NAME = "C# 6 Parser";
+    private static final String IDENTIFIER = "csharp";
+    private static final String[] FILE_ENDINGS = new String[] {".cs", ".CS"};
+    private static final int DEFAULT_MIN_TOKEN_MATCH = 8;
+
+    public CSharpLanguage() {
+        super(new CSharpParserAdapter());
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".cs");
+    public String[] suffixes() {
+        return FILE_ENDINGS;
     }
 
     @Override
     public String getName() {
-        return "C#";
+        return NAME;
     }
 
     @Override
     public String getIdentifier() {
-        return "csharp";
+        return IDENTIFIER;
     }
 
     @Override
     public int minimumTokenMatch() {
-        return 8;
-    }
-
-    @Override
-    public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new CSharpParserAdapter().parse(files);
+        return DEFAULT_MIN_TOKEN_MATCH;
     }
 }

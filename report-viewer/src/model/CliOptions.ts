@@ -1,47 +1,40 @@
 import type { Language } from './Language'
 import type { MetricType } from './MetricType'
 
-export type CliOptions = AbstractOptions<Language>
-export type ReportFormatCliOptions = AbstractOptions<string>
-
-interface AbstractOptions<L> {
-  language: L
-  minimumTokenMatch: number
+export interface CliOptions {
+  language: Language
+  minTokenMatch: number
   submissionDirectories: string[]
-  oldSubmissionDirectories: string[]
-  baseCodeSubmissionDirectory: string
-  subdirectoryName: string
+  oldDirectories: string[]
+  baseDirectory: string
+  subDirectoryName: string
   fileSuffixes: string[]
   exclusionFileName: string
   similarityMetric: MetricType
   similarityThreshold: number
-  maximumNumberOfComparisons: number
-  clusteringOptions: CliClusterOptions
-  debugParser: boolean
+  maxNumberComparisons: number
+  clusterOptions: CliClusterOptions
   mergingOptions: CliMergingOptions
-  normalize: boolean
-  analyzeComments: boolean
 }
 
 export interface CliClusterOptions {
+  enabled: boolean
   similarityMetric: MetricType
-  spectralKernelBandwidth: number
+  spectralBandwidth: number
   spectralGaussianProcessVariance: number
   spectralMinRuns: number
   spectralMaxRuns: number
-  spectralMaxKMeansIterationPerRun: number
+  spectralMaxKMeansIterations: number
   agglomerativeThreshold: number
   preprocessor: string
-  enabled: boolean
   algorithm: string
-  agglomerativeInterClusterSimilarity: string
+  interClusterSimilarity: string
   preprocessorThreshold: number
   preprocessorPercentile: number
 }
 
-interface CliMergingOptions {
+export interface CliMergingOptions {
   enabled: boolean
-  minimumNeighborLength: number
-  maximumGapSize: number
-  minimumRequiredMerges: number
+  minNeighborLength: number
+  maxGapSize: number
 }

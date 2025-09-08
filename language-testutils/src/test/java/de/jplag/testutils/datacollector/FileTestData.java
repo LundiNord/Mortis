@@ -17,13 +17,13 @@ import de.jplag.util.FileUtils;
 class FileTestData implements TestData {
     private final File file;
 
-    FileTestData(File file) {
+    public FileTestData(File file) {
         this.file = file;
     }
 
     @Override
     public List<Token> parseTokens(Language language) throws ParsingException {
-        return language.parse(Set.of(file), false);
+        return language.parse(Set.of(file));
     }
 
     @Override

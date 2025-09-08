@@ -1,37 +1,49 @@
 <template>
-  <div
-    class="grid grid-cols-1 grid-rows-[auto_600px_90vh] gap-5 md:grid-cols-[2fr_1fr] md:grid-rows-[auto_1fr] md:overflow-hidden print:grid-cols-1 print:grid-rows-[auto_1fr]"
-  >
-    <Container class="col-start-1 row-start-1 md:col-end-3 md:row-end-2">
-      <h2>Cluster</h2>
-      <div class="flex flex-row items-center space-x-5">
-        <span class="flex items-center gap-x-1">
-          <MetricIcon class="h-3" :metric="MetricJsonIdentifier.AVERAGE_SIMILARITY" />
-          <TextInformation label="Average Similarity" class="font-bold">{{
-            MetricTypes.AVERAGE_SIMILARITY.format(cluster.averageSimilarity)
-          }}</TextInformation>
-        </span>
-      </div>
-    </Container>
+  <div class="absolute bottom-0 left-0 right-0 top-0 flex flex-col print:space-y-5">
+    <div class="relative left-0 right-0 top-0 flex space-x-5 p-5 pb-0 print:p-0">
+      <Container class="flex-grow overflow-hidden">
+        <h2>Cluster</h2>
+        <div class="flex flex-row items-center space-x-5">
+          <TextInformation label="Average Similarity"
+            >{{ (cluster.averageSimilarity * 100).toFixed(2) }}%</TextInformation
+          >
+        </div>
+      </Container>
+    </div>
 
-    <div class="col-start-1 row-start-2 flex flex-col overflow-hidden">
+    <div
+      class="relative bottom-0 left-0 right-0 flex flex-grow justify-between space-x-5 px-5 pb-7 pt-5 print:grow-0 print:flex-col print:space-x-0 print:space-y-5 print:p-0"
+    >
       <Container
-        v-if="cluster.members.length >= 35 || !canShowRadarChart"
         class="flex max-h-0 min-h-full flex-1 flex-col overflow-hidden print:max-h-none print:min-h-0 print:flex-none"
       >
         <div
-          v-if="cluster.members.length < 35"
           class="flex max-h-full flex-col overflow-hidden print:flex-none"
+          v-if="cluster.members.length < 35"
         >
+          <OptionsSelectorComponent
+            :labels="clusterVisualizationOptions"
+            @selectionChanged="
+              (index) => (selectedClusterVisualization = index == 0 ? 'Graph' : 'Radar')
+            "
+            title="Cluster Visualization:"
+            class="mb-3"
+            v-if="canShowRadarChart"
+          />
+          <ClusterRadarChart
+            v-if="selectedClusterVisualization == 'Radar'"
+            :cluster="clusterListElement"
+            class="flex-grow"
+          />
           <ClusterGraph
             v-if="selectedClusterVisualization == 'Graph'"
             :cluster="clusterListElement"
-            class="grow print:max-h-full print:max-w-full print:grow-0"
+            class="flex-grow print:max-h-full print:max-w-full print:flex-grow-0"
             @line-hovered="(value) => (highlightedElement = value)"
           />
         </div>
         <div v-else class="mx-auto space-y-5">
-          <p class="text-error text-center font-bold">
+          <p class="text-center font-bold text-error">
             The cluster has too many members to be displayed as a graph or radar chart.
           </p>
           <p class="text-center font-bold text-gray-500 dark:text-gray-400">
@@ -39,54 +51,22 @@
           </p>
         </div>
       </Container>
-      <TabbedContainer
-        v-else
-        class="flex max-h-0 min-h-full flex-1 flex-col overflow-hidden print:max-h-none print:min-h-0 print:flex-none"
-        :tabs="clusterVisualizationOptions"
-      >
-        <template #Graph>
-          <ClusterGraph
-            :cluster="clusterListElement"
-            class="grow print:max-h-full print:max-w-full print:grow-0"
-            :highlighted-edge="hoveredEdge"
-            @line-hovered="(value) => (highlightedElement = value)"
-          />
-        </template>
-        <template #Radar>
-          <ClusterRadarChart :cluster="clusterListElement" class="grow" />
-        </template>
-      </TabbedContainer>
-    </div>
-
-    <TabbedContainer
-      class="col-start-1 row-start-3 flex overflow-hidden md:col-start-2 md:row-start-2 print:hidden"
-      :tabs="comparisonTableOptions"
-      :first-bottom-tooltip-index="1"
-    >
-      <template #Members>
+      <Container class="flex max-h-0 min-h-full w-1/3 flex-col space-y-2 print:hidden">
         <ComparisonsTable
-          :top-comparisons="comparisons"
-          class="max-h-0 min-h-full flex-1 overflow-hidden"
+          :topComparisons="comparisons"
+          class="min-h-0 flex-1"
           header="Comparisons of Cluster Members:"
           :highlighted-row-ids="highlightedElement ?? undefined"
-          @line-hovered="(value) => (hoveredEdge = value)"
         >
-          <template v-if="comparisons.length < maxAmountOfComparisonsInCluster" #footer>
+          <template #footer v-if="comparisons.length < maxAmountOfComparisonsInCluster">
             <p class="w-full pt-1 text-center font-bold">
               Not all comparisons inside the cluster are shown. To see more, re-run JPlag with a
               higher maximum number argument.
             </p>
           </template>
         </ComparisonsTable>
-      </template>
-      <template #Related-Comparisons>
-        <ComparisonsTable
-          :top-comparisons="relatedComparisons"
-          class="max-h-0 min-h-full flex-1 overflow-hidden"
-          header="Comparisons related to the Cluster:"
-        />
-      </template>
-    </TabbedContainer>
+      </Container>
+    </div>
   </div>
 </template>
 
@@ -98,25 +78,25 @@ import Container from '@/components/ContainerComponent.vue'
 import TextInformation from '@/components/TextInformation.vue'
 import type { Cluster } from '@/model/Cluster'
 import type { ClusterListElement, ClusterListElementMember } from '@/model/ClusterListElement'
-import { MetricType, MetricTypes } from '@/model/MetricType'
-import { computed, ref, onErrorCaptured, type PropType, type Ref } from 'vue'
-import { redirectOnError } from '@/router'
-import TabbedContainer from '@/components/TabbedContainer.vue'
 import type { ComparisonListElement } from '@/model/ComparisonListElement'
-import MetricIcon from '@/components/MetricIcon.vue'
-import { MetricJsonIdentifier } from '@/model/MetricJsonIdentifier'
+import { MetricType } from '@/model/MetricType'
+import type { Overview } from '@/model/Overview'
+import { computed, ref, onErrorCaptured, type PropType, type Ref } from 'vue'
+import OptionsSelectorComponent from '@/components/optionsSelectors/OptionsSelectorComponent.vue'
+import { redirectOnError } from '@/router'
 
 const props = defineProps({
-  cluster: {
-    type: Object as PropType<Cluster>,
+  overview: {
+    type: Object as PropType<Overview>,
     required: true
   },
-  topComparisons: {
-    type: Array<ComparisonListElement>,
+  cluster: {
+    type: Object as PropType<Cluster>,
     required: true
   }
 })
 
+const comparisons = [] as Array<ComparisonListElement>
 const clusterMemberList = new Map() as ClusterListElementMember
 const selectedClusterVisualization: Ref<'Graph' | 'Radar'> = ref('Graph')
 const clusterVisualizationOptions = [
@@ -130,46 +110,27 @@ const clusterVisualizationOptions = [
       'A radar chart showing the he other submissions in the cluster, relative one submission.'
   }
 ]
-const comparisonTableOptions = [
-  {
-    displayValue: 'Members',
-    tooltip: 'Comparisons between the cluster members.'
-  },
-  {
-    displayValue: 'Related Comparisons',
-    tooltip: 'Comparisons between the cluster members\nand other submissions.'
+const usedMetric = MetricType.AVERAGE
+
+function getComparisonFor(id1: string, id2: string) {
+  return props.overview.topComparisons.find(
+    (c) =>
+      (c.firstSubmissionId === id1 && c.secondSubmissionId === id2) ||
+      (c.firstSubmissionId === id2 && c.secondSubmissionId === id1)
+  )
+}
+
+for (let i = 0; i < props.cluster.members.length; i++) {
+  for (let j = i + 1; j < props.cluster.members.length; j++) {
+    const comparison = getComparisonFor(props.cluster.members[i], props.cluster.members[j])
+    if (comparison) {
+      comparisons.push(comparison)
+    }
   }
-]
-const usedMetric: MetricType = MetricTypes.AVERAGE_SIMILARITY
-
-const comparisons = computed(() =>
-  props.topComparisons.filter(
-    (c) =>
-      props.cluster.members.includes(c.firstSubmissionId) &&
-      props.cluster.members.includes(c.secondSubmissionId)
-  )
-)
-
+}
 let counter = 0
-comparisons.value
-  .sort((a, b) => b.similarities[usedMetric.identifier] - a.similarities[usedMetric.identifier])
-  .forEach((c) => {
-    c.sortingPlace = counter++
-    c.id = counter
-  })
-
-const relatedComparisons = computed(() =>
-  props.topComparisons.filter(
-    (c) =>
-      (props.cluster.members.includes(c.firstSubmissionId) &&
-        !props.cluster.members.includes(c.secondSubmissionId)) ||
-      (!props.cluster.members.includes(c.firstSubmissionId) &&
-        props.cluster.members.includes(c.secondSubmissionId))
-  )
-)
-counter = 0
-relatedComparisons.value
-  .sort((a, b) => b.similarities[usedMetric.identifier] - a.similarities[usedMetric.identifier])
+comparisons
+  .sort((a, b) => b.similarities[usedMetric] - a.similarities[usedMetric])
   .forEach((c) => {
     c.sortingPlace = counter++
     c.id = counter
@@ -177,12 +138,12 @@ relatedComparisons.value
 
 for (const member of props.cluster.members) {
   const membersComparisons: { matchedWith: string; similarity: number }[] = []
-  comparisons.value
+  comparisons
     .filter((c) => c.firstSubmissionId === member || c.secondSubmissionId === member)
     .forEach((c) => {
       membersComparisons.push({
         matchedWith: c.firstSubmissionId === member ? c.secondSubmissionId : c.firstSubmissionId,
-        similarity: c.similarities[usedMetric.identifier]
+        similarity: c.similarities[usedMetric]
       })
     })
   clusterMemberList.set(member, membersComparisons)
@@ -208,7 +169,6 @@ const maxAmountOfComparisonsInCluster = computed(() => {
 })
 
 const highlightedElement: Ref<{ firstId: string; secondId: string } | null> = ref(null)
-const hoveredEdge: Ref<{ firstId: string; secondId: string } | null> = ref(null)
 
 onErrorCaptured((error) => {
   redirectOnError(error, 'Error displaying cluster:\n', 'OverviewView', 'Back to overview')

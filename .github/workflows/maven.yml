@@ -7,7 +7,6 @@ on:
       - "**/pom.xml"
       - "**.java"
       - "**.g4"
-      - "report-viewer/**"
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -58,7 +57,7 @@ jobs:
     - name: Upload Assembly
       uses: actions/upload-artifact@v4
       with:
-        name: "JPlag Jar"
-        path: "cli/target/jplag-*-jar-with-dependencies.jar"
+        name: "JPlag"
+        path: "jplag.cli/target/jplag-*-jar-with-dependencies.jar"
 
 

@@ -24,9 +24,9 @@ export class MatchInSingleFile {
    */
   get start(): number {
     if (this._index === 1) {
-      return this._match.startInFirst.line
+      return this._match.startInFirst
     } else {
-      return this._match.startInSecond.line
+      return this._match.startInSecond
     }
   }
 
@@ -35,41 +35,9 @@ export class MatchInSingleFile {
    */
   get end(): number {
     if (this._index === 1) {
-      return this._match.endInFirst.line
+      return this._match.endInFirst
     } else {
-      return this._match.endInSecond.line
-    }
-  }
-
-  get startColumn(): number {
-    if (this._index === 1) {
-      return this._match.startInFirst.column
-    } else {
-      return this._match.startInSecond.column
-    }
-  }
-
-  get endColumn(): number {
-    if (this._index === 1) {
-      return this._match.endInFirst.column
-    } else {
-      return this._match.endInSecond.column
-    }
-  }
-
-  get fileName(): string {
-    if (this._index === 1) {
-      return this._match.firstFileName
-    } else {
-      return this._match.secondFileName
-    }
-  }
-
-  get length(): number {
-    if (this._index === 1) {
-      return this._match.lengthOfFirst
-    } else {
-      return this._match.lengthOfSecond
+      return this._match.endInSecond
     }
   }
 }

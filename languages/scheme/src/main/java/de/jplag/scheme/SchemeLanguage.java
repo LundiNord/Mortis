@@ -6,26 +6,32 @@ import java.util.Set;
 
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 
-@MetaInfServices(Language.class)
-public class SchemeLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class SchemeLanguage implements de.jplag.Language {
+
+    private static final String IDENTIFIER = "scheme";
+    private final de.jplag.scheme.Parser parser;
+
+    public SchemeLanguage() {
+        parser = new Parser();
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".scm", ".ss");
+    public String[] suffixes() {
+        return new String[] {".scm", ".SCM", ".ss", ".SS"};
     }
 
     @Override
     public String getName() {
-        return "Scheme";
+        return "SchemeR4RS Parser [basic markup]";
     }
 
     @Override
     public String getIdentifier() {
-        return "scheme";
+        return IDENTIFIER;
     }
 
     @Override
@@ -35,6 +41,6 @@ public class SchemeLanguage implements Language {
 
     @Override
     public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new Parser().parse(files);
+        return this.parser.parse(files);
     }
 }

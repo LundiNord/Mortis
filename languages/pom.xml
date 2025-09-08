@@ -8,7 +8,6 @@
     </parent>
     <artifactId>languages</artifactId>
     <packaging>pom</packaging>
-    <name>JPlag: Language Modules (Parent)</name>
     <modules>
         <module>c</module>
         <module>cpp</module>
@@ -18,6 +17,7 @@
         <module>emf-model</module>
         <module>golang</module>
         <module>java</module>
+        <module>java-cpg</module>
         <module>kotlin</module>
         <module>python-3</module>
         <module>rlang</module>
@@ -30,7 +30,6 @@
         <module>typescript</module>
         <module>javascript</module>
         <module>llvmir</module>
-        <module>multi-language</module>
     </modules>
     <dependencies>
         <dependency>

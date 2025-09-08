@@ -30,30 +30,12 @@ import com.ibm.icu.text.CharsetMatch;
 /**
  * Encapsulates various interactions with files to prevent issues with file encodings.
  */
-public final class FileUtils {
+public class FileUtils {
     private static final Charset DEFAULT_OUTPUT_CHARSET = StandardCharsets.UTF_8;
     private static final char BYTE_ORDER_MARK = '\uFEFF';
     private static final int SINGLE_CHAR_BUFFER_SIZE = 10;
 
-    private static Charset overrideSubmissionCharset = null;
-
     private FileUtils() {
-    }
-
-    /**
-     * Opens a file reader, guessing the charset from the content. Also, if the file is encoded in a UTF* encoding and a bom
-     * exists, it is removed from the reader.
-     * @param file The file to open for read
-     * @param isSubmissionFile If true and a charset is set for submissions, that charset will be used always
-     * @return The reader, configured with the best matching charset
-     * @throws IOException If the file does not exist for is not readable
-     */
-    public static BufferedReader openFileReader(File file, boolean isSubmissionFile) throws IOException {
-        InputStream stream = new BufferedInputStream(new FileInputStream(file));
-        Charset charset = isSubmissionFile && overrideSubmissionCharset != null ? overrideSubmissionCharset : detectCharset(stream);
-        BufferedReader reader = new BufferedReader(new FileReader(file, charset));
-        removeBom(reader, charset);
-        return reader;
     }
 
     /**
@@ -64,21 +46,11 @@ public final class FileUtils {
      * @throws IOException If the file does not exist for is not readable
      */
     public static BufferedReader openFileReader(File file) throws IOException {
-        return openFileReader(file, false);
-    }
-
-    /**
-     * Reads the contents of a file into a single string.
-     * @param file The file to read
-     * @param isSubmissionFile If true and a charset is set for submissions, that charset will be used always
-     * @return The files content as a string
-     * @throws IOException If an IO error occurs
-     * @see FileUtils#openFileReader(File)
-     */
-    public static String readFileContent(File file, boolean isSubmissionFile) throws IOException {
-        try (BufferedReader reader = openFileReader(file, isSubmissionFile)) {
-            return reader.lines().collect(Collectors.joining(System.lineSeparator()));
-        }
+        InputStream stream = new BufferedInputStream(new FileInputStream(file));
+        Charset charset = detectCharset(stream);
+        BufferedReader reader = new BufferedReader(new FileReader(file, charset));
+        removeBom(reader, charset);
+        return reader;
     }
 
     /**
@@ -89,7 +61,9 @@ public final class FileUtils {
      * @see FileUtils#openFileReader(File)
      */
     public static String readFileContent(File file) throws IOException {
-        return readFileContent(file, false);
+        try (BufferedReader reader = openFileReader(file)) {
+            return reader.lines().collect(Collectors.joining(System.lineSeparator()));
+        }
     }
 
     /**
@@ -115,22 +89,8 @@ public final class FileUtils {
      * @throws IOException If an IO error occurs
      */
     public static Charset detectCharset(File file) throws IOException {
-        try (InputStream stream = new BufferedInputStream(new FileInputStream(file))) {
+        try (InputStream stream = new BufferedInputStream(new FileInputStream((file)))) {
             return detectCharset(stream);
-        }
-    }
-
-    /**
-     * Detects the most probable charset over the whole set of files.
-     * @param files The files to check
-     * @param isSubmissionFile If true and a charset is set for submissions, that charset will be used always
-     * @return The most probable charset
-     */
-    public static Charset detectCharsetFromMultiple(Collection<File> files, boolean isSubmissionFile) throws ParsingException {
-        if (isSubmissionFile && overrideSubmissionCharset != null) {
-            return overrideSubmissionCharset;
-        } else {
-            return detectCharsetFromMultiple(files);
         }
     }
 
@@ -198,7 +158,7 @@ public final class FileUtils {
     }
 
     /**
-     * Opens a file writer, using the default charset for JPlag.
+     * Opens a file writer, using the default charset for JPlag
      * @param file The file to write
      * @return The file writer, configured with the default charset
      * @throws IOException If the file does not exist or is not writable
@@ -208,7 +168,7 @@ public final class FileUtils {
     }
 
     /**
-     * Writes the given content into the given file using the default charset.
+     * Writes the given content into the given file using the default charset
      * @param file The file
      * @param content The content
      * @throws IOException If any error occurs
@@ -217,30 +177,5 @@ public final class FileUtils {
         Writer writer = openFileWriter(file);
         writer.write(content);
         writer.close();
-    }
-
-    /**
-     * Checks if the given file can be written to. If the file does not exist checks if it can be created.
-     * @param file The file to check
-     * @return true, if the file can be written to
-     */
-    public static boolean checkWritable(File file) {
-        if (file.exists()) {
-            return file.canWrite();
-        }
-        return checkParentWritable(file);
-    }
-
-    /**
-     * Checks if the parent file can be written to.
-     * @param file The file to check
-     * @return true, if the parent can be written to
-     */
-    public static boolean checkParentWritable(File file) {
-        return file.getAbsoluteFile().getParentFile().canWrite();
-    }
-
-    public static void setOverrideSubmissionCharset(Charset overrideSubmissionCharset) {
-        FileUtils.overrideSubmissionCharset = overrideSubmissionCharset;
     }
 }

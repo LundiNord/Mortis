@@ -16,7 +16,6 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import de.jplag.ParsingException;
 import de.jplag.Token;
@@ -30,36 +29,30 @@ import com.sun.source.util.Trees;
 
 public class JavacAdapter {
 
-    private static final Logger logger = LoggerFactory.getLogger(JavacAdapter.class);
-
-    private static final String NO_ANNOTATION_PROCESSING = "-proc:none";
-    private static final String PREVIEW_FLAG = "--enable-preview";
-    private static final String RELEASE_VERSION_OPTION = "--release=";
-
-    private static final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+    private static final JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
 
     public void parseFiles(Set<File> files, final Parser parser) throws ParsingException {
         var listener = new DiagnosticCollector<>();
 
         List<ParsingException> parsingExceptions = new ArrayList<>();
-        final Charset charset = FileUtils.detectCharsetFromMultiple(files, true);
-        try (final StandardJavaFileManager fileManager = compiler.getStandardFileManager(listener, null, charset)) {
+        final Charset guessedCharset = FileUtils.detectCharsetFromMultiple(files);
+        try (final StandardJavaFileManager fileManager = javac.getStandardFileManager(listener, null, guessedCharset)) {
             var javaFiles = fileManager.getJavaFileObjectsFromFiles(files);
 
-            // We need to disable annotation processing, see https://stackoverflow.com/q/72737445
-            String releaseVersion = RELEASE_VERSION_OPTION + Runtime.version().feature(); // required for preview flag
-            List<String> options = List.of(NO_ANNOTATION_PROCESSING, PREVIEW_FLAG, releaseVersion);
-            final CompilationTask task = compiler.getTask(null, fileManager, listener, options, null, javaFiles);
+            // We need to disable annotation processing, see
+            // https://stackoverflow.com/questions/72737445/system-java-compiler-behaves-different-depending-on-dependencies-defined-in-mave
+            final CompilationTask task = javac.getTask(null, fileManager, listener,
+                    List.of("-proc:none", "--enable-preview", "--release=" + JavaLanguage.JAVA_VERSION), null, javaFiles);
             final Trees trees = Trees.instance(task);
             final SourcePositions positions = new FixedSourcePositions(trees.getSourcePositions());
-            for (final CompilationUnitTree ast : executeCompilationTask(task)) {
+            for (final CompilationUnitTree ast : executeCompilationTask(task, parser.logger)) {
                 File file = new File(ast.getSourceFile().toUri());
                 final LineMap map = ast.getLineMap();
                 var scanner = new TokenGeneratingTreeScanner(file, parser, map, positions, ast);
                 ast.accept(scanner, null);
                 parser.add(Token.semanticFileEnd(file));
             }
-        } catch (Exception exception) {
+        } catch (IOException exception) {
             throw new ParsingException(null, exception.getMessage(), exception);
         }
         parsingExceptions.addAll(processErrors(listener));
@@ -68,7 +61,7 @@ public class JavacAdapter {
         }
     }
 
-    private Iterable<? extends CompilationUnitTree> executeCompilationTask(final CompilationTask task) {
+    private Iterable<? extends CompilationUnitTree> executeCompilationTask(final CompilationTask task, Logger logger) {
         Iterable<? extends CompilationUnitTree> abstractSyntaxTrees = Collections.emptyList();
         try {
             abstractSyntaxTrees = ((JavacTask) task).parse();

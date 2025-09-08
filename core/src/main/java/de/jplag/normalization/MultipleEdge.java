@@ -6,7 +6,7 @@ import java.util.Set;
 import de.jplag.semantics.Variable;
 
 /**
- * Models multiple edges between two nodes in the normalization graph.
+ * Models a multiple edge in the normalization graph. Contains multiple edges.
  */
 class MultipleEdge {
     private final Set<Edge> edges;

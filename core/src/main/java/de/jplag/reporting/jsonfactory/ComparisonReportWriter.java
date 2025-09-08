@@ -2,7 +2,6 @@ package de.jplag.reporting.jsonfactory;
 
 import java.nio.file.Path;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,7 +14,6 @@ import de.jplag.Submission;
 import de.jplag.Token;
 import de.jplag.options.SimilarityMetric;
 import de.jplag.reporting.FilePathUtil;
-import de.jplag.reporting.reportobject.model.CodePosition;
 import de.jplag.reporting.reportobject.model.ComparisonReport;
 import de.jplag.reporting.reportobject.model.Match;
 import de.jplag.reporting.reportobject.writer.JPlagResultWriter;
@@ -30,9 +28,6 @@ public class ComparisonReportWriter {
     private final Function<Submission, String> submissionToIdFunction;
     private final Map<String, Map<String, String>> submissionIdToComparisonFileName = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> fileNameCollisions = new ConcurrentHashMap<>();
-    public static final String BASEPATH = "comparisons";
-    private static final SimilarityMetric[] EXPORTED_SIMILARITY_METRICS = new SimilarityMetric[] {SimilarityMetric.AVG, SimilarityMetric.MAX,
-            SimilarityMetric.LONGEST_MATCH, SimilarityMetric.MAXIMUM_LENGTH};
 
     public ComparisonReportWriter(Function<Submission, String> submissionToIdFunction, JPlagResultWriter resultWriter) {
         this.submissionToIdFunction = submissionToIdFunction;
@@ -61,18 +56,11 @@ public class ComparisonReportWriter {
             String secondSubmissionId = submissionToIdFunction.apply(comparison.secondSubmission());
             String fileName = generateComparisonName(firstSubmissionId, secondSubmissionId);
             addToLookUp(firstSubmissionId, secondSubmissionId, fileName);
-            var comparisonReport = new ComparisonReport(firstSubmissionId, secondSubmissionId, createSimilarityMap(comparison),
+            var comparisonReport = new ComparisonReport(firstSubmissionId, secondSubmissionId,
+                    Map.of(SimilarityMetric.AVG.name(), comparison.similarity(), SimilarityMetric.MAX.name(), comparison.maximalSimilarity()),
                     convertMatchesToReportMatches(comparison), comparison.similarityOfFirst(), comparison.similarityOfSecond());
-            resultWriter.addJsonEntry(comparisonReport, Path.of(BASEPATH, fileName));
+            resultWriter.addJsonEntry(comparisonReport, Path.of(fileName));
         }
-    }
-
-    private Map<String, Double> createSimilarityMap(JPlagComparison comparison) {
-        Map<String, Double> result = new HashMap<>();
-        for (SimilarityMetric metric : EXPORTED_SIMILARITY_METRICS) {
-            result.put(metric.name(), metric.applyAsDouble(comparison));
-        }
-        return result;
     }
 
     private void addToLookUp(String firstSubmissionId, String secondSubmissionId, String fileName) {
@@ -110,27 +98,17 @@ public class ComparisonReportWriter {
         List<Token> tokensFirst = comparison.firstSubmission().getTokenList().subList(match.startOfFirst(), match.endOfFirst() + 1);
         List<Token> tokensSecond = comparison.secondSubmission().getTokenList().subList(match.startOfSecond(), match.endOfSecond() + 1);
 
-        Comparator<? super Token> lineStartComparator = Comparator.comparingInt(Token::getStartLine).thenComparingInt(Token::getStartColumn);
-        Comparator<? super Token> lineEndComparator = Comparator.comparingInt(Token::getEndLine).thenComparingInt(Token::getEndColumn);
+        Comparator<? super Token> lineComparator = Comparator.comparingInt(Token::getLine);
 
-        Token startOfFirst = tokensFirst.stream().min(lineStartComparator).orElseThrow();
-        Token endOfFirst = tokensFirst.stream().max(lineEndComparator).orElseThrow();
-        Token startOfSecond = tokensSecond.stream().min(lineStartComparator).orElseThrow();
-        Token endOfSecond = tokensSecond.stream().max(lineEndComparator).orElseThrow();
+        Token startOfFirst = tokensFirst.stream().min(lineComparator).orElseThrow();
+        Token endOfFirst = tokensFirst.stream().max(lineComparator).orElseThrow();
+        Token startOfSecond = tokensSecond.stream().min(lineComparator).orElseThrow();
+        Token endOfSecond = tokensSecond.stream().max(lineComparator).orElseThrow();
 
-        String firstFileName = FilePathUtil.getRelativeSubmissionPath(startOfFirst.getFile(), comparison.firstSubmission(), submissionToIdFunction)
-                .toString();
-        String secondFileName = FilePathUtil.getRelativeSubmissionPath(startOfSecond.getFile(), comparison.secondSubmission(), submissionToIdFunction)
-                .toString();
-
-        CodePosition startInFirst = new CodePosition(startOfFirst.getStartLine(), startOfFirst.getStartColumn() - 1, match.startOfFirst());
-        CodePosition endInFirst = new CodePosition(endOfFirst.getEndLine(), endOfFirst.getEndColumn() - 1, match.endOfFirst());
-
-        CodePosition startInSecond = new CodePosition(startOfSecond.getStartLine(), startOfSecond.getStartColumn() - 1, match.startOfSecond());
-        CodePosition endInSecond = new CodePosition(endOfSecond.getEndLine(), endOfSecond.getEndColumn() - 1, match.endOfSecond());
-
-        return new Match(firstFileName, secondFileName, startInFirst, endInFirst, startInSecond, endInSecond, match.lengthOfFirst(),
-                match.lengthOfSecond());
+        return new Match(
+                FilePathUtil.getRelativeSubmissionPath(startOfFirst.getFile(), comparison.firstSubmission(), submissionToIdFunction).toString(),
+                FilePathUtil.getRelativeSubmissionPath(startOfSecond.getFile(), comparison.secondSubmission(), submissionToIdFunction).toString(),
+                startOfFirst.getLine(), endOfFirst.getLine(), startOfSecond.getLine(), endOfSecond.getLine(), match.length());
     }
 
 }

@@ -10,22 +10,29 @@ import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 
-@MetaInfServices(Language.class)
+@MetaInfServices(de.jplag.Language.class)
 public class CLanguage implements Language {
+    private static final String IDENTIFIER = "c";
+
+    private final Scanner scanner; // c code is scanned not parsed
+
+    public CLanguage() {
+        scanner = new Scanner();
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".cpp", ".cxx", ".c++", ".c", ".cc", ".h", ".hpp", ".hh", ".hxx");
+    public String[] suffixes() {
+        return new String[] {".cpp", ".CPP", ".cxx", ".CXX", ".c++", ".C++", ".c", ".C", ".cc", ".CC", ".h", ".H", ".hpp", ".HPP", ".hh", ".HH"};
     }
 
     @Override
     public String getName() {
-        return "C";
+        return "C Scanner";
     }
 
     @Override
     public String getIdentifier() {
-        return "c";
+        return IDENTIFIER;
     }
 
     @Override
@@ -35,6 +42,6 @@ public class CLanguage implements Language {
 
     @Override
     public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new Scanner().scan(files);
+        return this.scanner.scan(files);
     }
 }

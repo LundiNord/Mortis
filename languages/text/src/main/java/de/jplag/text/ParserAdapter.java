@@ -7,9 +7,7 @@ import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+import de.jplag.AbstractParser;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 import de.jplag.util.FileUtils;
@@ -18,8 +16,7 @@ import edu.stanford.nlp.ling.CoreLabel;
 import edu.stanford.nlp.pipeline.CoreDocument;
 import edu.stanford.nlp.pipeline.StanfordCoreNLP;
 
-public class ParserAdapter {
-    private static final Logger logger = LoggerFactory.getLogger(ParserAdapter.class);
+public class ParserAdapter extends AbstractParser {
 
     private static final char LF = '\n';
     private static final char CR = '\r';
@@ -54,7 +51,7 @@ public class ParserAdapter {
     private void parseFile(File file) throws ParsingException {
         this.currentFile = file;
         this.currentLine = 1; // lines start at 1
-        this.currentLineBreakIndex = -1;
+        this.currentLineBreakIndex = 0;
         String content = readFile(file);
         int lastTokenEnd = 0;
         CoreDocument coreDocument = pipeline.processToCoreDocument(content);
@@ -96,16 +93,14 @@ public class ParserAdapter {
 
     private void addToken(CoreLabel label) {
         String text = label.originalText();
-        int startColumn = label.beginPosition() - currentLineBreakIndex;
-        int endColumn = label.endPosition() - currentLineBreakIndex;
+        int column = label.beginPosition() - currentLineBreakIndex;
         int length = label.endPosition() - label.beginPosition();
-        // As a token can not stretch multiple lines, the startLine is equal to the end line
-        tokens.add(new Token(new TextTokenType(text), currentFile, currentLine, startColumn, currentLine, endColumn, length));
+        tokens.add(new Token(new TextTokenType(text), currentFile, currentLine, column, length));
     }
 
     private String readFile(File file) throws ParsingException {
         try {
-            return FileUtils.readFileContent(file, true);
+            return FileUtils.readFileContent(file);
         } catch (IOException e) {
             throw new ParsingException(file, e.getMessage(), e);
         }

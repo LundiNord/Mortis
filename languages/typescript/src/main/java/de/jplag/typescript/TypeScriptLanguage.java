@@ -1,36 +1,31 @@
 package de.jplag.typescript;
 
-import java.io.File;
-import java.util.List;
-import java.util.Set;
-
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
-import de.jplag.ParsingException;
-import de.jplag.Token;
+import de.jplag.antlr.AbstractAntlrLanguage;
 
 /**
  * This represents the TypeScript language as a language supported by JPlag.
  */
-@MetaInfServices(Language.class)
-public class TypeScriptLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class TypeScriptLanguage extends AbstractAntlrLanguage {
 
+    private static final String IDENTIFIER = "typescript";
     private final TypeScriptLanguageOptions options = new TypeScriptLanguageOptions();
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".ts", ".js");
+    public String[] suffixes() {
+        return new String[] {".ts", ".js"};
     }
 
     @Override
     public String getName() {
-        return "TypeScript";
+        return "Typescript Parser";
     }
 
     @Override
     public String getIdentifier() {
-        return "typescript";
+        return IDENTIFIER;
     }
 
     @Override
@@ -44,12 +39,7 @@ public class TypeScriptLanguage implements Language {
     }
 
     @Override
-    public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new TypeScriptParserAdapter(options.useStrictDefault()).parse(files);
-    }
-
-    @Override
-    public boolean hasPriority() {
-        return true;
+    protected TypeScriptParserAdapter initializeParser(boolean normalize) {
+        return new TypeScriptParserAdapter(getOptions().useStrictDefault());
     }
 }

@@ -2,274 +2,165 @@
   A view displaying the overview file of a JPlag report.
 -->
 <template>
-  <div
-    ref="container"
-    class="grid grid-cols-1 grid-rows-[auto_800px_90vh] gap-y-5 md:grid-cols-[1fr_20px_1fr] md:grid-rows-[auto_1fr] md:overflow-hidden print:grid-cols-1 print:grid-rows-[auto_auto]"
-  >
-    <Container class="col-start-1 row-start-1 md:col-end-4 md:row-end-2">
-      <div class="flex flex-col gap-x-5 md:flex-row md:items-center">
+  <div class="absolute bottom-0 left-0 right-0 top-0 flex flex-col">
+    <div class="relative left-0 right-0 top-0 flex space-x-5 p-5 pb-0">
+      <Container class="flex-grow">
         <h2>JPlag Report</h2>
-        <ToolTipComponent v-if="runInformation.failedSubmissions.length > 0" direction="bottom">
-          <template #default>
-            <p class="text-error font-bold">
-              {{ runInformation.failedSubmissions.length }} invalid submissions. They are excluded
-              from the comparison. Click "<i>More</i>" to show all failed submissions.
-            </p>
-          </template>
-          <template #tooltip>
-            <p class="max-w-[50rem] text-sm whitespace-pre-wrap">
-              {{
-                runInformation.failedSubmissions
-                  .slice(0, 20)
-                  .map((f) => f.submissionId)
-                  .join(', ')
-              }}<span v-if="runInformation.failedSubmissions.length > 20"
-                >... (click "<i>More</i>" to see the complete list of failed submissions)</span
-              >
-            </p>
-          </template>
-        </ToolTipComponent>
-      </div>
+        <div
+          class="flex flex-row items-center space-x-5 print:flex-col print:items-start print:space-x-0"
+        >
+          <TextInformation label="Submission Directory" class="flex-auto">{{
+            submissionPathValue
+          }}</TextInformation>
+          <TextInformation label="Result name" class="flex-auto">{{
+            store().state.uploadedFileName
+          }}</TextInformation>
+          <TextInformation label="Total Submissions" class="flex-auto">{{
+            store().getSubmissionIds.length
+          }}</TextInformation>
 
-      <div
-        class="flex flex-col gap-x-5 gap-y-2 md:flex-row md:items-center print:flex-col print:items-start"
-      >
-        <TextInformation label="Submission Directory" class="flex-auto">{{
-          submissionPathValue
-        }}</TextInformation>
-        <TextInformation label="Result name" class="flex-auto">{{
-          store().state.uploadedFileName
-        }}</TextInformation>
-        <TextInformation label="Total Submissions" class="flex-auto">{{
-          store().getSubmissionIds.length
-        }}</TextInformation>
-
-        <TextInformation label="Shown/Total Comparisons" class="flex-auto">
-          <template #default
-            >{{ shownComparisons }} / {{ runInformation.totalComparisons }}</template
-          >
-          <template #tooltip>
-            <div class="text-sm whitespace-pre">
-              <TextInformation label="Shown Comparisons">{{ shownComparisons }}</TextInformation>
-              <TextInformation label="Total Comparisons">{{
-                runInformation.totalComparisons
-              }}</TextInformation>
-              <div v-if="missingComparisons > 0">
-                <TextInformation label="Missing Comparisons">{{
-                  missingComparisons
+          <TextInformation label="Shown/Total Comparisons" class="flex-auto">
+            <template #default
+              >{{ overview.shownComparisons }} / {{ overview.totalComparisons }}</template
+            >
+            <template #tooltip>
+              <div class="whitespace-pre text-sm">
+                <TextInformation label="Shown Comparisons">{{
+                  overview.shownComparisons
                 }}</TextInformation>
-                <p>
-                  To include more comparisons in the report modify the number of shown comparisons
-                  in the CLI.
-                </p>
+                <TextInformation label="Total Comparisons">{{
+                  overview.totalComparisons
+                }}</TextInformation>
+                <div v-if="overview.missingComparisons > 0">
+                  <TextInformation label="Missing Comparisons">{{
+                    overview.missingComparisons
+                  }}</TextInformation>
+                  <p>
+                    To include more comparisons in the report modify the number of shown comparisons
+                    in the CLI.
+                  </p>
+                </div>
               </div>
-            </div>
-          </template>
-        </TextInformation>
+            </template>
+          </TextInformation>
 
-        <TextInformation label="Min Token Match" class="flex-auto">
-          <template #default>
-            {{ options.minimumTokenMatch }}
-          </template>
-          <template #tooltip>
-            <div class="text-sm whitespace-pre">
-              <p>
-                Tunes the comparison sensitivity by adjusting the minimum token required to be
-                counted as a matching section.
-              </p>
-              <p>It can be adjusted in the CLI.</p>
-            </div>
-          </template>
-        </TextInformation>
+          <TextInformation label="Min Token Match" class="flex-auto">
+            <template #default>
+              {{ overview.matchSensitivity }}
+            </template>
+            <template #tooltip>
+              <div class="whitespace-pre text-sm">
+                <p>
+                  Tunes the comparison sensitivity by adjusting the minimum token required to be
+                  counted as a matching section.
+                </p>
+                <p>It can be adjusted in the CLI.</p>
+              </div>
+            </template>
+          </TextInformation>
 
-        <ToolTipComponent direction="left" class="grow-0 print:hidden" :show-info-symbol="false">
-          <template #default>
-            <Button @click="router.push({ name: 'InfoView' })"
-              ><span class="flex items-center">More <InfoIcon /></span
-            ></Button>
-          </template>
-          <template #tooltip>
-            <p class="text-sm whitespace-pre">More information about the CLI run of JPlag</p>
-          </template>
-        </ToolTipComponent>
-      </div>
-    </Container>
-
-    <TabbedContainer
-      :tabs="['Distribution', 'Boxplot']"
-      class="col-start-1 row-start-2 flex flex-col overflow-hidden print:overflow-visible"
-    >
-      <template #Distribution>
-        <DistributionDiagram
-          :distributions="distributions"
-          class="grow print:flex-none"
-          @click:upper-percentile="onBarClicked"
-        />
-      </template>
-      <template #Boxplot>
-        <BoxPlot :distributions="distributions" class="grow print:flex-none" />
-      </template>
-    </TabbedContainer>
-
-    <div ref="resizer" class="hidden w-5 cursor-col-resize md:col-start-2 md:row-start-2 md:flex">
-      <!-- Resizer -->
+          <ToolTipComponent direction="left" class="flex-grow-0 print:hidden">
+            <template #default>
+              <Button @click="router.push({ name: 'InfoView' })"> More </Button>
+            </template>
+            <template #tooltip>
+              <p class="whitespace-pre text-sm">More information about the CLI run of JPlag</p>
+            </template>
+          </ToolTipComponent>
+        </div>
+      </Container>
     </div>
 
-    <Container
-      class="col-start-1 row-start-3 flex overflow-hidden md:col-start-3 md:row-start-2 print:hidden"
+    <div
+      class="relative bottom-0 left-0 right-0 flex flex-grow space-x-5 px-5 pb-7 pt-5 print:flex-col print:space-x-0 print:space-y-5"
     >
-      <ComparisonsTable
-        ref="comparisonTable"
-        :clusters="clusters"
-        :top-comparisons="topComparisons"
-        class="min-h-0 max-w-full flex-1 print:min-h-full print:grow"
+      <Container
+        class="flex max-h-0 min-h-full flex-1 flex-col print:max-h-none print:min-h-fit print:flex-none"
       >
-        <template v-if="topComparisons.length < runInformation.totalComparisons" #footer>
-          <p class="w-full pt-1 text-center font-bold">
-            Not all comparisons are shown. To see more, re-run JPlag with a higher maximum number
-            argument.
-          </p>
-        </template>
-      </ComparisonsTable>
-    </Container>
+        <h2>Distribution of Comparisons:</h2>
+        <DistributionDiagram
+          :distribution="overview.distribution[store().uiState.distributionChartConfig.metric]"
+          :x-scale="store().uiState.distributionChartConfig.xScale"
+          class="h-2/3 w-full print:h-fit print:w-fit"
+        />
+        <div class="flex flex-grow flex-col space-y-1 print:grow-0">
+          <h3 class="text-lg underline">Options:</h3>
+          <ScrollableComponent class="h-fit flex-grow">
+            <MetricSelector
+              class="mt-2"
+              title="Metric:"
+              :defaultSelected="store().uiState.distributionChartConfig.metric"
+              @selection-changed="
+                (metric: MetricType) => (store().uiState.distributionChartConfig.metric = metric)
+              "
+            />
+            <OptionsSelector
+              class="mt-2"
+              title="Scale x-Axis:"
+              :labels="['Linear', 'Logarithmic']"
+              :defaultSelected="store().uiState.distributionChartConfig.xScale == 'linear' ? 0 : 1"
+              @selection-changed="
+                (i: number) =>
+                  (store().uiState.distributionChartConfig.xScale =
+                    i == 0 ? 'linear' : 'logarithmic')
+              "
+            />
+          </ScrollableComponent>
+        </div>
+      </Container>
+
+      <Container class="flex max-h-0 min-h-full flex-1 flex-col print:hidden">
+        <ComparisonsTable
+          :clusters="overview.clusters"
+          :top-comparisons="overview.topComparisons"
+          class="min-h-0 flex-1 print:min-h-full print:flex-grow"
+        >
+          <template #footer v-if="overview.topComparisons.length < overview.totalComparisons">
+            <p class="w-full pt-1 text-center font-bold">
+              Not all comparisons are shown. To see more, re-run JPlag with a higher maximum number
+              argument.
+            </p>
+          </template>
+        </ComparisonsTable>
+      </Container>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, type PropType, onErrorCaptured, type Ref, ref, nextTick, onMounted } from 'vue'
+import { computed, type PropType, onErrorCaptured } from 'vue'
 import { redirectOnError, router } from '@/router'
-import DistributionDiagram from '@/components/distributionDiagram/DistributionDiagram.vue'
+import DistributionDiagram from '@/components/DistributionDiagram.vue'
 import ComparisonsTable from '@/components/ComparisonsTable.vue'
 import { store } from '@/stores/store'
 import Container from '@/components/ContainerComponent.vue'
 import Button from '@/components/ButtonComponent.vue'
+import ScrollableComponent from '@/components/ScrollableComponent.vue'
+import { MetricType } from '@/model/MetricType'
 import TextInformation from '@/components/TextInformation.vue'
+import MetricSelector from '@/components/optionsSelectors/MetricSelector.vue'
 import ToolTipComponent from '@/components/ToolTipComponent.vue'
-import type { ComparisonListElement } from '@/model/ComparisonListElement'
-import type { CliOptions } from '@/model/CliOptions'
-import type { RunInformation } from '@/model/RunInformation'
-import type { DistributionMap } from '@/model/Distribution'
-import type { Cluster } from '@/model/Cluster'
-import InfoIcon from '@/components/InfoIcon.vue'
-import { Column, Direction } from '@/model/ui/ComparisonSorting'
-import BoxPlot from '@/components/distributionDiagram/BoxPlot.vue'
-import TabbedContainer from '@/components/TabbedContainer.vue'
+import OptionsSelector from '@/components/optionsSelectors/OptionsSelectorComponent.vue'
+import { Overview } from '@/model/Overview'
 
 const props = defineProps({
-  topComparisons: {
-    type: Array<ComparisonListElement>,
-    required: true
-  },
-  options: {
-    type: Object as PropType<CliOptions>,
-    required: true
-  },
-  runInformation: {
-    type: Object as PropType<RunInformation>,
-    required: true
-  },
-  distributions: {
-    type: Object as PropType<DistributionMap>,
-    required: true
-  },
-  clusters: {
-    type: Array<Cluster>,
+  overview: {
+    type: Object as PropType<Overview>,
     required: true
   }
 })
 
 document.title = `${store().state.uploadedFileName} - JPlag Report Viewer`
 
-const hasMoreSubmissionPaths = computed(() => props.options.submissionDirectories.length > 1)
+const hasMoreSubmissionPaths = computed(() => props.overview.submissionFolderPath.length > 1)
 const submissionPathValue = computed(() =>
   hasMoreSubmissionPaths.value
     ? 'Click More to see all paths'
-    : props.options.submissionDirectories[0]
-)
-
-const shownComparisons = computed(() => props.topComparisons.length)
-const missingComparisons = computed(
-  () => props.runInformation.totalComparisons - shownComparisons.value
+    : props.overview.submissionFolderPath[0]
 )
 
 onErrorCaptured((error) => {
   redirectOnError(error, 'Error displaying overview:\n')
   return false
-})
-
-const comparisonTable: Ref<typeof ComparisonsTable | null> = ref(null)
-function onBarClicked(upperPercentile: number) {
-  const adjustedPercentile = upperPercentile / 100
-  if (!comparisonTable.value) {
-    return
-  }
-  const metric = store().uiState.distributionChartConfig.metric
-  store().uiState.comparisonTableSorting = {
-    column: Column.getSortingFromMetric(metric),
-    direction: Direction.descending
-  }
-
-  // determine largest similarity value that is still in the bucket
-  let value = -1
-  for (const comparison of props.topComparisons) {
-    if (
-      comparison.similarities[metric] <= adjustedPercentile &&
-      comparison.similarities[metric] > value
-    ) {
-      value = comparison.similarities[metric]
-    }
-  }
-  // the number of elements in this metric that are larger than that value equal the index in the list sorted by that metric
-  let index = 0
-  for (const comparison of props.topComparisons) {
-    if (comparison.similarities[metric] > value) {
-      index++
-    }
-  }
-
-  // we scroll in the next tick so the table can adjust its sorting to the new metric
-  nextTick(() => {
-    comparisonTable.value?.scrollToItem(value < 0 ? undefined : index)
-  })
-}
-
-const isResizing = ref(false)
-const resizer = ref<HTMLDivElement | null>(null)
-const container = ref<HTMLDivElement | null>(null)
-onMounted(() => {
-  if (resizer.value) {
-    resizer.value.addEventListener('mousedown', (event) => {
-      isResizing.value = true
-      document.body.style.cursor = 'col-resize'
-      event.preventDefault()
-    })
-  }
-})
-document.addEventListener('mouseup', () => {
-  if (isResizing.value) {
-    isResizing.value = false
-    document.body.style.cursor = 'default'
-  }
-})
-const minWidthPercentage = 33 // Minimum width percentage for each column
-document.addEventListener('mousemove', (event) => {
-  if (isResizing.value && resizer.value && container.value) {
-    const containerRect = container.value.getBoundingClientRect()
-    const containerWidth = containerRect.width
-    const leftWidth = event.clientX - containerRect.left
-    const rightWidth = containerWidth - leftWidth - resizer.value.offsetWidth
-    let leftPercentage = (leftWidth / containerWidth) * 100
-    let rightPercentage = (rightWidth / containerWidth) * 100
-    if (leftPercentage < minWidthPercentage) {
-      leftPercentage = minWidthPercentage // Minimum width for left column
-      rightPercentage = 100 - leftPercentage
-    }
-    if (rightPercentage < minWidthPercentage) {
-      rightPercentage = minWidthPercentage // Minimum width for right column
-      leftPercentage = 100 - rightPercentage
-    }
-
-    container.value.style.gridTemplateColumns = `${leftPercentage}fr ${resizer.value.offsetWidth}px ${rightPercentage}fr`
-  }
 })
 </script>

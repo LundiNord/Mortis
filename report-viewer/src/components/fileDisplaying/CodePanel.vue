@@ -2,30 +2,17 @@
   Panel which displays a submission files with its line of code.
 -->
 <template>
-  <Interactable class="shadow-sm! md:mx-2 print:mx-0! print:border-0! print:p-0!">
-    <div class="flex px-2 font-bold print:whitespace-pre-wrap" @click="collapsed = !collapsed">
-      <ToolTipComponent v-if="getFileDisplayName(file) != file.fileName" direction="right">
-        <template #default
-          ><span>{{ getFileDisplayName(file) }}</span></template
-        >
-        <template #tooltip
-          ><p class="whitespace max-w-[22rem] text-sm font-normal">
-            {{ file.fileName }}
-          </p></template
-        >
-      </ToolTipComponent>
-      <span v-else>{{ file.fileName }}</span>
-
-      <span class="flex-1"></span>
-
-      <ToolTipComponent direction="left" class="font-normal">
+  <Interactable class="mx-2 !shadow print:!mx-0 print:!border-0 print:!p-0">
+    <div @click="collapsed = !collapsed" class="flex px-2 font-bold print:whitespace-pre-wrap">
+      <span class="flex-1">{{ getFileDisplayName(file) }}</span>
+      <ToolTipComponent v-if="file.tokenCount != undefined" direction="left" class="font-normal">
         <template #default
           ><span class="text-gray-600 dark:text-gray-300"
             >{{ Math.round((file.matchedTokenCount / (file.tokenCount - 1)) * 100) }}%</span
           ></template
         >
         <template #tooltip
-          ><p class="text-sm whitespace-nowrap">
+          ><p class="whitespace-nowrap text-sm">
             The file has {{ file.tokenCount - 1 }} tokens. {{ file.matchedTokenCount }} are part of
             a match.
           </p></template
@@ -33,33 +20,41 @@
       </ToolTipComponent>
     </div>
 
-    <div class="mx-1 overflow-x-auto print:mx-0! print:overflow-x-hidden">
-      <div class="print:display-initial w-fit min-w-full text-xs!" :class="{ hidden: collapsed }">
-        <div
+    <div class="mx-1 overflow-x-auto print:!mx-0 print:overflow-x-hidden">
+      <div class="print:display-initial w-fit min-w-full !text-xs" :class="{ hidden: collapsed }">
+        <table
           v-if="file.data.trim() !== ''"
-          class="grid w-full grid-cols-[auto_1fr] gap-x-2 print:table-auto"
+          class="w-full print:table-auto"
+          :aria-describedby="`Content of file ${file.fileName}`"
         >
-          <div
-            v-for="(_, index) in codeLines"
-            :key="index"
-            ref="lineRefs"
-            class="col-span-1 col-start-1 row-span-1 text-right"
-            :style="{
-              gridRowStart: index + 1
-            }"
-          >
-            {{ index + 1 }}
-          </div>
           <!-- One row in table per code line -->
-          <CodeLine
+          <tr
             v-for="(line, index) in codeLines"
             :key="index"
-            :line="line.line"
-            :line-number="index + 1"
-            :matches="line.matches"
-            @match-selected="(match: Match) => matchSelected(match)"
-          />
-        </div>
+            class="w-full cursor-default"
+            :class="{ 'cursor-pointer': line.match !== null }"
+            @click="lineSelected(index)"
+          >
+            <!-- Line number -->
+            <td class="float-right pr-3">{{ index + 1 }}</td>
+            <!-- Code line -->
+            <td
+              class="print-excact w-full"
+              :style="{
+                background:
+                  line.match !== null
+                    ? getMatchColor(0.3, line.match.colorIndex)
+                    : 'hsla(0, 0%, 0%, 0)'
+              }"
+            >
+              <pre
+                v-html="line.line"
+                class="code-font print-excact break-child !bg-transparent print:whitespace-pre-wrap"
+                ref="lineRefs"
+              ></pre>
+            </td>
+          </tr>
+        </table>
 
         <div v-else class="flex flex-col items-start overflow-x-auto">
           <i>Empty File</i>
@@ -71,15 +66,14 @@
 
 <script setup lang="ts">
 import type { MatchInSingleFile } from '@/model/MatchInSingleFile'
-import { ref, type PropType, computed, type Ref } from 'vue'
+import { ref, nextTick, type PropType, computed, type Ref } from 'vue'
 import Interactable from '../InteractableComponent.vue'
+import type { Match } from '@/model/Match'
 import type { SubmissionFile } from '@/model/File'
 import { highlight } from '@/utils/CodeHighlighter'
 import type { Language } from '@/model/Language'
+import { getMatchColor } from '@/utils/ColorUtils'
 import ToolTipComponent from '../ToolTipComponent.vue'
-import CodeLine from './CodeLine.vue'
-import type { Match } from '@/model/Match'
-import type { BaseCodeMatch } from '@/model/BaseCodeReport'
 
 const props = defineProps({
   /**
@@ -96,10 +90,6 @@ const props = defineProps({
     type: Array<MatchInSingleFile>,
     required: true
   },
-  baseCodeMatches: {
-    type: Array<BaseCodeMatch>,
-    required: true
-  },
   /**
    * Language of the file.
    */
@@ -109,24 +99,35 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['matchSelected'])
+const emit = defineEmits(['lineSelected'])
 
-const collapsed = ref(false)
+const collapsed = ref(true)
 const lineRefs = ref<HTMLElement[]>([])
 
-const codeLines: Ref<{ line: string; matches: MatchInSingleFile[] }[]> = computed(() =>
+const codeLines: Ref<{ line: string; match: null | Match }[]> = computed(() =>
   highlight(props.file.data, props.highlightLanguage).map((line, index) => {
-    const matches = props.matches.filter((m) => m.start <= index + 1 && index + 1 <= m.end)
-    const baseCodeMatches = props.baseCodeMatches.filter(
-      (m) => m.start <= index + 1 && index + 1 <= m.end
-    )
-    matches.push(...baseCodeMatches)
-    return { line, matches }
+    return {
+      line,
+      match: props.matches?.find((m) => m.start <= index + 1 && index + 1 <= m.end)?.match ?? null
+    }
   })
 )
 
-function matchSelected(match: Match) {
-  emit('matchSelected', match)
+function lineSelected(lineIndex: number) {
+  if (codeLines.value[lineIndex].match !== null) {
+    emit('lineSelected', codeLines.value[lineIndex].match)
+  }
+}
+
+/**
+ * Scrolls to the line number in the file.
+ * @param lineNumber line number in the file
+ */
+function scrollTo(lineNumber: number) {
+  collapsed.value = false
+  nextTick(function () {
+    lineRefs.value[lineNumber - 1].scrollIntoView({ block: 'center' })
+  })
 }
 
 /**
@@ -136,23 +137,9 @@ function collapse() {
   collapsed.value = true
 }
 
-function expand() {
-  collapsed.value = false
-}
-
-function getLineRect(lineNumber: number): DOMRect {
-  return lineRefs.value[lineNumber - 1].getBoundingClientRect()
-}
-
-function isCollapsed(): boolean {
-  return collapsed.value
-}
-
 defineExpose({
-  collapse,
-  expand,
-  isCollapsed,
-  getLineRect
+  scrollTo,
+  collapse
 })
 
 /**
@@ -161,10 +148,22 @@ defineExpose({
  * @return new path of file
  */
 function getFileDisplayName(file: SubmissionFile): string {
-  const fileDisplayName = file.displayFileName ?? file.fileName
-  const filePathLength = fileDisplayName.length
+  const filePathLength = file.fileName.length
   return filePathLength > 40
-    ? '...' + fileDisplayName.substring(filePathLength - 40, filePathLength)
-    : fileDisplayName
+    ? '...' + file.fileName.substring(filePathLength - 40, filePathLength)
+    : file.fileName
 }
 </script>
+
+<style scoped>
+.code-font {
+  font-family: 'JetBrains Mono NL', monospace !important;
+}
+
+@media print {
+  .break-child *,
+  .break-child {
+    word-break: break-word;
+  }
+}
+</style>

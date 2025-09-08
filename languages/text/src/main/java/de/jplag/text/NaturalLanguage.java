@@ -6,7 +6,6 @@ import java.util.Set;
 
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 
@@ -15,22 +14,29 @@ import de.jplag.Token;
  * individual words are interpreted as token types. Whitespace and special characters are ignored. This approach works,
  * but there are better approaches for text plagiarism out there (based on NLP techniques).
  */
-@MetaInfServices(Language.class)
-public class NaturalLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class NaturalLanguage implements de.jplag.Language {
+
+    private static final String IDENTIFIER = "text";
+    private final ParserAdapter parserAdapter;
+
+    public NaturalLanguage() {
+        parserAdapter = new ParserAdapter();
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".txt", ".asc", ".tex", ".md", ".rtf", ".csv", ".wiki", ".json", ".yaml", ".yml", ".xml");
+    public String[] suffixes() {
+        return new String[] {".TXT", ".txt", ".ASC", ".asc", ".TEX", ".tex"};
     }
 
     @Override
     public String getName() {
-        return "Text (naive)";
+        return "Text Parser (naive)";
     }
 
     @Override
     public String getIdentifier() {
-        return "text";
+        return IDENTIFIER;
     }
 
     @Override
@@ -40,11 +46,6 @@ public class NaturalLanguage implements Language {
 
     @Override
     public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new ParserAdapter().parse(files);
-    }
-
-    @Override
-    public boolean supportsMultiLanguage() {
-        return false;
+        return parserAdapter.parse(files);
     }
 }

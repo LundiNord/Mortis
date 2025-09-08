@@ -100,11 +100,10 @@ import de.jplag.semantics.VariableScope;
 class CPPListener extends AbstractAntlrListener {
 
     CPPListener() {
-        visit(ClassSpecifierContext.class, rule -> rule.classHead().Union() != null).map(UNION_BEGIN, UNION_END).addClassScope()
-                .withSemantics(CodeSemantics::createControl);
+        visit(ClassSpecifierContext.class, rule -> rule.classHead().Union() != null).map(UNION_BEGIN, UNION_END).withSemantics(CodeSemantics::new);
         mapClass(ClassKeyContext::Class, CLASS_BEGIN, CLASS_END);
         mapClass(ClassKeyContext::Struct, STRUCT_BEGIN, STRUCT_END);  // structs are basically just classes
-        visit(EnumSpecifierContext.class).map(ENUM_BEGIN, ENUM_END).addClassScope().withSemantics(CodeSemantics::createControl);
+        visit(EnumSpecifierContext.class).map(ENUM_BEGIN, ENUM_END).withSemantics(CodeSemantics::createControl);
 
         visit(FunctionDefinitionContext.class).map(FUNCTION_BEGIN, FUNCTION_END).addLocalScope().withSemantics(CodeSemantics::createControl);
 
@@ -203,7 +202,7 @@ class CPPListener extends AbstractAntlrListener {
         visit(DeclaratorContext.class, rule -> {
             ParserRuleContext parent = rule.getParent();
             BraceOrEqualInitializerContext desc = getDescendant(parent, BraceOrEqualInitializerContext.class);
-            return desc != null && desc.Assign() != null && (parent == desc.getParent() || parent == desc.getParent().getParent());
+            return (desc != null && desc.Assign() != null && (parent == desc.getParent() || parent == desc.getParent().getParent()));
         }).map(ASSIGN).withSemantics(CodeSemantics::new).onEnter((ctx, varReg) -> varReg.setNextVariableAccessType(VariableAccessType.WRITE));
 
         visit(ParameterDeclarationContext.class).map(VARDEF).withSemantics(CodeSemantics::new).onEnter((ctx, varReg) -> {
@@ -230,7 +229,7 @@ class CPPListener extends AbstractAntlrListener {
             ParserRuleContext parentCtx = ctx.getParent().getParent();
             if (!parentCtx.getParent().getParent().getText().contains("(")) {
                 boolean isClassVariable = parentCtx.getClass() == PostfixExpressionContext.class // after dot
-                        && "this".equals(((PostfixExpressionContext) parentCtx).postfixExpression().getText());
+                        && ((PostfixExpressionContext) parentCtx).postfixExpression().getText().equals("this");
                 varReg.registerVariableAccess(ctx.getText(), isClassVariable);
             }
         });

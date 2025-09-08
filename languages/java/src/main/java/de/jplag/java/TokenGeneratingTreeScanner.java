@@ -82,10 +82,8 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
         this.variableRegistry = new VariableRegistry();
     }
 
-    public void addToken(TokenType type, File file, long startLine, long startColumn, long endLine, long endColumn, long length,
-            CodeSemantics semantics) {
-        parser.add(new Token(type, file, Math.toIntExact(startLine), Math.toIntExact(startColumn), Math.toIntExact(endLine),
-                Math.toIntExact(endColumn), Math.toIntExact(length), semantics));
+    public void addToken(TokenType type, File file, long line, long column, long length, CodeSemantics semantics) {
+        parser.add(new Token(type, file, (int) line, (int) column, (int) length, semantics));
         variableRegistry.updateSemantics(semantics);
     }
 
@@ -96,7 +94,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
      * @param length is the length of the token.
      */
     private void addToken(JavaTokenType tokenType, long position, int length, CodeSemantics semantics) {
-        addToken(tokenType, position, position + length, semantics);
+        addToken(tokenType, file, map.getLineNumber(position), map.getColumnNumber(position), length, semantics);
     }
 
     /**
@@ -106,8 +104,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
      * @param end is the end position of the token for the calculation of the length.
      */
     private void addToken(JavaTokenType tokenType, long start, long end, CodeSemantics semantics) {
-        addToken(tokenType, file, map.getLineNumber(start), map.getColumnNumber(start), map.getLineNumber(end), map.getColumnNumber(end), end - start,
-                semantics);
+        addToken(tokenType, file, map.getLineNumber(start), map.getColumnNumber(start), (end - start), semantics);
     }
 
     private boolean isMutable(Tree classTree) {
@@ -138,9 +135,8 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
                 variableRegistry.registerVariable(name, VariableScope.CLASS, mutable);
             }
         }
-        boolean hasModifiers = !node.getModifiers().getFlags().isEmpty();
-        long start = hasModifiers ? positions.getEndPosition(ast, node.getModifiers()) + 1 : positions.getStartPosition(ast, node);
-        long nameLength = node.getSimpleName().length();
+
+        long start = positions.getStartPosition(ast, node);
         long end = positions.getEndPosition(ast, node) - 1;
         CodeSemantics semantics = CodeSemantics.createControl();
         if (node.getKind() == Tree.Kind.ENUM) {
@@ -150,9 +146,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
         } else if (node.getKind() == Tree.Kind.RECORD) {
             addToken(JavaTokenType.J_RECORD_BEGIN, start, 1, semantics);
         } else if (node.getKind() == Tree.Kind.ANNOTATION_TYPE) {
-            // The start position for the is calculated that way, because the @ is the final element in the modifier list for
-            // annotations
-            addToken(JavaTokenType.J_ANNO_T_BEGIN, start - 2, start - 2 + 11 + nameLength, semantics);
+            addToken(JavaTokenType.J_ANNO_T_BEGIN, start, 10, semantics);
         } else if (node.getKind() == Tree.Kind.CLASS) {
             addToken(JavaTokenType.J_CLASS_BEGIN, start, 5, semantics);
         }
@@ -386,11 +380,10 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     @Override
     public Void visitNewClass(NewClassTree node, Void unused) {
         long start = positions.getStartPosition(ast, node);
-        long end = positions.getEndPosition(ast, node.getIdentifier());
         if (!node.getTypeArguments().isEmpty()) {
             addToken(JavaTokenType.J_GENERIC, start, 3 + node.getIdentifier().toString().length(), new CodeSemantics());
         }
-        addToken(JavaTokenType.J_NEWCLASS, start, end, new CodeSemantics());
+        addToken(JavaTokenType.J_NEWCLASS, start, 3, new CodeSemantics());
         super.visitNewClass(node, null);
         return null;
     }
@@ -406,8 +399,8 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     @Override
     public Void visitNewArray(NewArrayTree node, Void unused) {
         long start = positions.getStartPosition(ast, node);
-        long end = node.getType() == null ? start + 1 : positions.getEndPosition(ast, node.getType());
-        addToken(JavaTokenType.J_NEWARRAY, start, end, new CodeSemantics());
+        long end = positions.getEndPosition(ast, node) - 1;
+        addToken(JavaTokenType.J_NEWARRAY, start, 3, new CodeSemantics());
         scan(node.getType(), null);
         scan(node.getDimensions(), null);
         boolean hasInit = node.getInitializers() != null && !node.getInitializers().isEmpty();
@@ -418,7 +411,6 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
         scan(node.getInitializers(), null);
         // super method has annotation processing but we have it disabled anyways
         if (hasInit) {
-            end = positions.getEndPosition(ast, node.getInitializers().getLast()) - 1;
             addToken(JavaTokenType.J_ARRAY_INIT_END, end, 1, new CodeSemantics());
         }
         return null;
@@ -427,8 +419,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     @Override
     public Void visitAssignment(AssignmentTree node, Void unused) {
         long start = positions.getStartPosition(ast, node);
-        long end = positions.getStartPosition(ast, node.getExpression()) - 1;
-        addToken(JavaTokenType.J_ASSIGN, start, end, new CodeSemantics());
+        addToken(JavaTokenType.J_ASSIGN, start, 1, new CodeSemantics());
         variableRegistry.setNextVariableAccessType(VariableAccessType.WRITE);
         return super.visitAssignment(node, null);
     }
@@ -436,8 +427,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     @Override
     public Void visitCompoundAssignment(CompoundAssignmentTree node, Void unused) {
         long start = positions.getStartPosition(ast, node);
-        long end = positions.getStartPosition(ast, node.getExpression()) - 1;
-        addToken(JavaTokenType.J_ASSIGN, start, end, new CodeSemantics());
+        addToken(JavaTokenType.J_ASSIGN, start, 1, new CodeSemantics());
         variableRegistry.setNextVariableAccessType(VariableAccessType.READ_WRITE);
         return super.visitCompoundAssignment(node, null);
     }
@@ -447,7 +437,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
         if (Set.of(Tree.Kind.PREFIX_INCREMENT, Tree.Kind.POSTFIX_INCREMENT, Tree.Kind.PREFIX_DECREMENT, Tree.Kind.POSTFIX_DECREMENT)
                 .contains(node.getKind())) {
             long start = positions.getStartPosition(ast, node);
-            addToken(JavaTokenType.J_ASSIGN, start, node.toString().length(), new CodeSemantics());
+            addToken(JavaTokenType.J_ASSIGN, start, 1, new CodeSemantics());
             variableRegistry.setNextVariableAccessType(VariableAccessType.READ_WRITE);
         }
         return super.visitUnary(node, null);
@@ -464,8 +454,6 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     public Void visitVariable(VariableTree node, Void unused) {
         if (!node.getName().contentEquals(ANONYMOUS_VARIABLE_NAME)) {
             long start = positions.getStartPosition(ast, node);
-            long end = positions.getEndPosition(ast, node) - 1;
-            end -= node.getInitializer() == null ? 0 : node.getInitializer().toString().length();
             String name = node.getName().toString();
             boolean inLocalScope = variableRegistry.inLocalScope();
             // this presents a problem when classes are declared in local scopes, which can happen in ad-hoc implementations
@@ -477,7 +465,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
             } else {
                 semantics = CodeSemantics.createKeep();
             }
-            addToken(JavaTokenType.J_VARDEF, start, end, semantics);
+            addToken(JavaTokenType.J_VARDEF, start, node.toString().length(), semantics);
             // manually add variable to semantics since identifier isn't visited
             variableRegistry.setNextVariableAccessType(VariableAccessType.WRITE);
             variableRegistry.registerVariableAccess(name, !inLocalScope);
@@ -495,7 +483,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     @Override
     public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
         long start = positions.getStartPosition(ast, node);
-        long end = positions.getEndPosition(ast, node.getMethodSelect());
+        long end = positions.getEndPosition(ast, node.getMethodSelect()) - start;
         CodeSemantics codeSemantics = CRITICAL_METHODS.contains(node.getMethodSelect().toString()) ? CodeSemantics.createCritical()
                 : CodeSemantics.createControl();
         addToken(JavaTokenType.J_APPLY, start, end, codeSemantics);
@@ -514,8 +502,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
     @Override
     public Void visitAnnotation(AnnotationTree node, Void unused) {
         long start = positions.getStartPosition(ast, node);
-        String annotationName = node.getAnnotationType().toString();
-        addToken(JavaTokenType.J_ANNO, start, annotationName.length() + 1, new CodeSemantics());
+        addToken(JavaTokenType.J_ANNO, start, 1, new CodeSemantics());
         return super.visitAnnotation(node, null);
     }
 
@@ -568,7 +555,7 @@ final class TokenGeneratingTreeScanner extends TreeScanner<Void, Void> {
 
     @Override
     public Void visitMemberSelect(MemberSelectTree node, Void unused) {
-        if ("this".equals(node.getExpression().toString())) {
+        if (node.getExpression().toString().equals("this")) {
             variableRegistry.registerVariableAccess(node.getIdentifier().toString(), true);
         }
         variableRegistry.setIgnoreNextVariableAccess(false);  // don't ignore the foo in foo.bar()

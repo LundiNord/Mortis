@@ -16,9 +16,9 @@ import org.slf4j.LoggerFactory;
 
 import de.jplag.endtoend.model.DataSet;
 
-public final class UnzipManager {
-    private static UnzipManager instance;
+public class UnzipManager {
     private final Map<DataSet, File> unzippedFiles;
+    private static UnzipManager instance;
     private final Logger logger = LoggerFactory.getLogger(UnzipManager.class);
 
     private static synchronized UnzipManager getInstance() {
@@ -29,12 +29,12 @@ public final class UnzipManager {
         return instance;
     }
 
-    private UnzipManager() {
-        this.unzippedFiles = new HashMap<>();
-    }
-
     public static File unzipOrCache(DataSet dataSet, File zip) throws IOException {
         return getInstance().unzipOrCacheInternal(dataSet, zip);
+    }
+
+    private UnzipManager() {
+        this.unzippedFiles = new HashMap<>();
     }
 
     private File unzipOrCacheInternal(DataSet dataSet, File zip) throws IOException {

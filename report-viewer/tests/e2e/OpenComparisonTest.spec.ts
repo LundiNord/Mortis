@@ -10,57 +10,44 @@ interface DataSet {
 
 const testSets: DataSet[] = [
   {
-    datasetName: 'fileSingleRoot-report.jplag',
+    datasetName: 'fileSingleRoot-report.zip',
     firstSubmissionName: '0.java',
     secondSubmissionName: '1.java'
   },
   {
-    datasetName: 'folderSingleRoot-report.jplag',
+    datasetName: 'folderSingleRoot-report.zip',
     firstSubmissionName: '0',
     secondSubmissionName: '1'
   },
   {
-    datasetName: 'fileMultiRoot-report.jplag',
+    datasetName: 'fileMultiRoot-report.zip',
     firstSubmissionName: 'f0\\\\|/0.java',
     secondSubmissionName: 'f1\\\\|/1.java'
   },
   {
-    datasetName: 'mixedBaseFile-report.jplag',
+    datasetName: 'mixedBaseFile-report.zip',
     firstSubmissionName: 'f0\\\\|/0.java',
     secondSubmissionName: 'f1\\\\|/1'
   },
   {
-    datasetName: 'mixedBaseFolder-report.jplag',
+    datasetName: 'mixedBaseFolder-report.zip',
     firstSubmissionName: 'f0\\\\|/0.java',
     secondSubmissionName: 'f1\\\\|/1'
   },
   {
-    datasetName: 'folderMultiRoot-report.jplag',
+    datasetName: 'folderMultiRoot-report.zip',
     firstSubmissionName: 'f0\\\\|/0',
     secondSubmissionName: 'f1\\\\|/1'
-  },
-  {
-    datasetName: 'python-report.jplag',
-    firstSubmissionName: '01.py',
-    secondSubmissionName: '02.py'
-  },
-  {
-    datasetName: 'cpp-report.jplag',
-    firstSubmissionName: '01.cpp',
-    secondSubmissionName: '02.cpp'
-  },
-  {
-    datasetName: 'csharp-report.jplag',
-    firstSubmissionName: '01.cs',
-    secondSubmissionName: '02.cs'
   }
 ]
 
 for (const testSet of testSets) {
   test(`Can open ${testSet.datasetName}`, async ({ page }) => {
+    await page.goto('/')
+
     await uploadFile(testSet.datasetName, page)
 
-    const comparisonTable = await page.getByText('Cluster 1').textContent()
+    const comparisonTable = await page.getByText('Cluster1').textContent()
 
     const lineRegEx = RegExp('1' + testSet.firstSubmissionName + testSet.secondSubmissionName)
     expect(comparisonTable).toMatch(lineRegEx)

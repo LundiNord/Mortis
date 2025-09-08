@@ -2,50 +2,41 @@
   Component for selecting one of multiple options.
 -->
 <template>
-  <div
-    class="flex h-fit flex-row flex-wrap items-center gap-y-1 text-center text-xs md:flex-nowrap"
-  >
+  <div class="flex h-fit flex-row items-center text-center text-xs">
     <div v-if="title != ''" class="mr-3 text-base">
       {{ title }}
     </div>
     <div v-for="[index, label] in labels.entries()" :key="index">
-      <ToolTipComponent
-        v-if="(label as ToolTipLabel).displayValue !== undefined"
-        :direction="tooltipDirection"
-        :tool-tip-container-will-be-centered="true"
-        :show-info-symbol="false"
-      >
+      <ToolTipComponent v-if="(label as ToolTipLabel).displayValue !== undefined" direction="right">
         <template #default>
           <OptionComponent
+            :label="(label as ToolTipLabel).displayValue"
             :selected="index == getSelected()"
-            :has-tool-tip="true"
             @click="select(index)"
-          >
-            <span class="flex items-center gap-x-1 align-middle">
-              <slot :name="(label as ToolTipLabel).displayValue.replace(' ', '-').toLowerCase()" />
-              <span>{{ (label as ToolTipLabel).displayValue }}</span>
-            </span>
-          </OptionComponent>
+          />
         </template>
 
         <template #tooltip>
-          <p class="text-sm whitespace-pre-wrap" :style="tooltipStyle">
+          <p class="whitespace-pre text-sm">
             {{ (label as ToolTipLabel).tooltip }}
           </p>
         </template>
       </ToolTipComponent>
-      <OptionComponent v-else :selected="index == getSelected()" @click="select(index)">{{
-        label
-      }}</OptionComponent>
+      <OptionComponent
+        v-else
+        :label="label as string"
+        :selected="index == getSelected()"
+        @click="select(index)"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, type PropType } from 'vue'
+import { ref } from 'vue'
 import ToolTipComponent from '../ToolTipComponent.vue'
 import OptionComponent from './OptionComponent.vue'
-import { type ToolTipDirection, type ToolTipLabel } from '@/model/ui/ToolTip'
+import { type ToolTipLabel } from '@/model/ui/ToolTip'
 
 const props = defineProps({
   title: {
@@ -61,16 +52,6 @@ const props = defineProps({
     type: Number,
     required: false,
     default: 0
-  },
-  maxToolTipWidth: {
-    type: Number,
-    required: false,
-    default: -1
-  },
-  tooltipDirection: {
-    type: String as PropType<ToolTipDirection>,
-    required: false,
-    default: 'right'
   }
 })
 
@@ -88,12 +69,4 @@ function select(index: number) {
   emit('selectionChanged', index)
   selected.value = index
 }
-
-const tooltipStyle = computed(() => {
-  return props.maxToolTipWidth > 0 ? { maxWidth: `${props.maxToolTipWidth}px` } : {}
-})
-
-defineExpose({
-  select
-})
 </script>

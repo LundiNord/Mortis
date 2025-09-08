@@ -7,7 +7,6 @@ import java.util.Set;
 
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CodePointCharStream;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.Lexer;
 import org.antlr.v4.runtime.Parser;
@@ -15,6 +14,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.ParseTreeWalker;
 
+import de.jplag.AbstractParser;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 import de.jplag.util.FileUtils;
@@ -23,7 +23,7 @@ import de.jplag.util.FileUtils;
  * Base class for Antlr parser adapters
  * @param <T> The type of the antlr parser
  */
-public abstract class AbstractAntlrParserAdapter<T extends Parser> {
+public abstract class AbstractAntlrParserAdapter<T extends Parser> extends AbstractParser {
 
     private final boolean extractsSemantics;
 
@@ -43,7 +43,7 @@ public abstract class AbstractAntlrParserAdapter<T extends Parser> {
     }
 
     /**
-     * Parsers the set of files.
+     * Parsers the set of files
      * @param files The files
      * @return The extracted tokens
      * @throws ParsingException If anything goes wrong
@@ -58,13 +58,10 @@ public abstract class AbstractAntlrParserAdapter<T extends Parser> {
 
     private void parseFile(File file, TokenCollector collector) throws ParsingException {
         collector.enterFile(file);
-        try (Reader reader = FileUtils.openFileReader(file, true)) {
-            CodePointCharStream stream = CharStreams.fromReader(reader, file.getAbsolutePath());  // Specify source to retain file in ANTLR errors.
-            Lexer lexer = this.createLexer(stream);
+        try (Reader reader = FileUtils.openFileReader(file)) {
+            Lexer lexer = this.createLexer(CharStreams.fromReader(reader));
             CommonTokenStream tokenStream = new CommonTokenStream(lexer);
             T parser = this.createParser(tokenStream);
-            parser.removeErrorListeners();
-            parser.addErrorListener(new AntlrLoggerErrorListener());
             ParserRuleContext entryContext = this.getEntryContext(parser);
             ParseTreeWalker treeWalker = new ParseTreeWalker();
             InternalListener listener = new InternalListener(this.getListener(), collector);

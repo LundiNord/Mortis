@@ -7,26 +7,26 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class ThresholdPreprocessorTest extends PreprocessingTestBase {
+public class ThresholdPreprocessorTest extends PreprocessingTestBase {
 
     private static final double EPSILON = 0.0000001;
 
     ThresholdPreprocessor preprocessor;
 
     @BeforeEach
-    void init() {
+    public void init() {
         preprocessor = new ThresholdPreprocessor(0.2);
     }
 
     @Test
-    void satisfiesInterface() {
+    public void satisfiesInterface() {
         double[][] original = createTestData();
         double[][] result = preprocessor.preprocessSimilarities(original);
-        isValidPreprocessing(original, result, preprocessor::originalIndexOf);
+        validPreprocessing(original, result, preprocessor::originalIndexOf);
     }
 
     @Test
-    void removedBelowThreshold() {
+    public void removedBelowThreshold() {
         double[][] original = createTestData();
         double[][] result = preprocessor.preprocessSimilarities(original);
         withAllValues(preprocessor, original, result, (originalValue, preprocessed) -> {

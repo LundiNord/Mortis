@@ -7,7 +7,6 @@
         <version>${revision}</version>
     </parent>
     <artifactId>csharp</artifactId>
-    <name>JPlag: C# Language Module</name>
 
     <dependencies>
         <dependency>

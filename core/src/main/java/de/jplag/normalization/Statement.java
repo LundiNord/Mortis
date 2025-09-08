@@ -8,7 +8,7 @@ import de.jplag.Token;
 import de.jplag.semantics.CodeSemantics;
 
 /**
- * Models statements, which are the nodes of the normalization graph. A statement refers to one or more tokens.
+ * Models statements, which are the nodes of the normalization graph.
  */
 class Statement implements Comparable<Statement> {
 
@@ -16,11 +16,6 @@ class Statement implements Comparable<Statement> {
     private final int lineNumber;
     private final CodeSemantics semantics;
 
-    /**
-     * Constructs a new Statement.
-     * @param tokens the list of tokens that represent this statement.
-     * @param lineNumber the line number where this statement occurs in the source code.
-     */
     Statement(List<Token> tokens, int lineNumber) {
         this.tokens = Collections.unmodifiableList(tokens);
         this.lineNumber = lineNumber;
@@ -35,8 +30,8 @@ class Statement implements Comparable<Statement> {
         return semantics;
     }
 
-    void markAsCritical() {
-        semantics.markAsCritical();
+    void markKeep() {
+        semantics.markKeep();
     }
 
     private int tokenOrdinal(Token token) {

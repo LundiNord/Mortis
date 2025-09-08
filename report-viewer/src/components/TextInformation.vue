@@ -5,12 +5,10 @@
   <div class="print:flex-none">
     <ToolTipComponent :direction="tooltipSide">
       <template #default>
-        <div class="flex items-start gap-x-1">
-          <span>{{ label }}:</span>
-          <i><slot name="default"></slot></i>
-        </div>
+        {{ label }}:
+        <i><slot name="default"></slot></i>
       </template>
-      <template v-if="$slots.tooltip" #tooltip>
+      <template #tooltip v-if="$slots.tooltip">
         <slot name="tooltip"></slot>
       </template>
     </ToolTipComponent>

@@ -1,18 +1,18 @@
 package de.jplag.antlr.testLanguage;
 
-import java.io.File;
-import java.util.List;
-import java.util.Set;
+import de.jplag.antlr.AbstractAntlrLanguage;
 
-import de.jplag.Language;
-import de.jplag.ParsingException;
-import de.jplag.Token;
-
-public class TestLanguage implements Language {
+public class TestLanguage extends AbstractAntlrLanguage {
+    /**
+     * New instance
+     */
+    public TestLanguage() {
+        super(new TestParserAdapter());
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of("expression");
+    public String[] suffixes() {
+        return new String[] {"expression"};
     }
 
     @Override
@@ -28,10 +28,5 @@ public class TestLanguage implements Language {
     @Override
     public int minimumTokenMatch() {
         return 8;
-    }
-
-    @Override
-    public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new TestParserAdapter().parse(files);
     }
 }

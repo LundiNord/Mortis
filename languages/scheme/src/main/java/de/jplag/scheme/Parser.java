@@ -5,18 +5,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+import de.jplag.AbstractParser;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 import de.jplag.TokenType;
 
-public class Parser {
-    static final Logger logger = LoggerFactory.getLogger(Parser.class);
-
+public class Parser extends AbstractParser {
     private File currentFile;
+
     private List<Token> tokens;
+
+    /**
+     * Creates the parser.
+     */
+    public Parser() {
+        super();
+    }
 
     public List<Token> parse(Set<File> files) throws ParsingException {
         tokens = new ArrayList<>();
@@ -31,7 +35,7 @@ public class Parser {
 
     public void add(TokenType type, de.jplag.scheme.Token token) {
         int length = token.endColumn - token.beginColumn + 1;
-        tokens.add(new Token(type, currentFile, token.beginLine, token.beginColumn, token.endLine, token.endColumn, length));
+        tokens.add(new Token(type, currentFile, token.beginLine, token.endLine, length));
     }
 
 }

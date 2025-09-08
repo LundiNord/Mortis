@@ -3,7 +3,7 @@
 -->
 <template>
   <Container
-    class="border-interactable-border-light bg-interactable-light dark:border-interactable-border-dark dark:bg-interactable-dark cursor-pointer shadow-none!"
+    class="cursor-pointer border-interactable-border-light bg-interactable-light !shadow-none dark:border-interactable-border-dark dark:bg-interactable-dark"
   >
     <slot></slot>
   </Container>

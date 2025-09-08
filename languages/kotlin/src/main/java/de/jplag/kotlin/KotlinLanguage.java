@@ -1,43 +1,41 @@
 package de.jplag.kotlin;
 
-import java.io.File;
-import java.util.List;
-import java.util.Set;
-
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
-import de.jplag.ParsingException;
-import de.jplag.Token;
+import de.jplag.antlr.AbstractAntlrLanguage;
 
 /**
  * This represents the Kotlin language as a language supported by JPlag.
  */
-@MetaInfServices(Language.class)
-public class KotlinLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class KotlinLanguage extends AbstractAntlrLanguage {
+
+    private static final String NAME = "Kotlin Parser";
+    private static final String IDENTIFIER = "kotlin";
+    private static final int DEFAULT_MIN_TOKEN_MATCH = 8;
+    private static final String[] FILE_EXTENSIONS = {".kt"};
+
+    public KotlinLanguage() {
+        super(new KotlinParserAdapter());
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".kt");
+    public String[] suffixes() {
+        return FILE_EXTENSIONS;
     }
 
     @Override
     public String getName() {
-        return "Kotlin";
+        return NAME;
     }
 
     @Override
     public String getIdentifier() {
-        return "kotlin";
+        return IDENTIFIER;
     }
 
     @Override
     public int minimumTokenMatch() {
-        return 8;
-    }
-
-    @Override
-    public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new KotlinParserAdapter().parse(files);
+        return DEFAULT_MIN_TOKEN_MATCH;
     }
 }

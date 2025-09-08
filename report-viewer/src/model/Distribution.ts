@@ -1,6 +1,4 @@
-import type { MetricJsonIdentifier } from './MetricJsonIdentifier'
-
-export class Distribution {
+export abstract class Distribution {
   protected readonly _distribution: number[]
 
   constructor(distribution: number[]) {
@@ -8,19 +6,7 @@ export class Distribution {
   }
 
   /**
-   * Splits the distribution into the given number of buckets
+   * Returns the distribution summed at every tenth percentile
    */
-  public splitIntoBuckets(bucketCount: BucketOptions): number[] {
-    const bucketArray = new Array<number>(bucketCount).fill(0)
-    const divisor = 100 / bucketCount
-    const reversedDistribution = Array.from(this._distribution).reverse()
-    for (let i = 99; i >= 0; i--) {
-      bucketArray[Math.floor(i / divisor)] += reversedDistribution[i]
-    }
-    return bucketArray
-  }
+  public abstract splitIntoTenBuckets(): number[]
 }
-
-type BucketOptions = 10 | 20 | 25 | 50 | 100
-type DistributionMap = Record<MetricJsonIdentifier, Distribution>
-export type { BucketOptions, DistributionMap }

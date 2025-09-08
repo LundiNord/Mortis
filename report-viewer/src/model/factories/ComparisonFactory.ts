@@ -1,11 +1,10 @@
 import { Comparison } from '../Comparison'
-import { getMatchLength, type Match, type ReportFormatMatch } from '../Match'
+import type { Match } from '../Match'
 import { store } from '@/stores/store'
 import { getMatchColorCount } from '@/utils/ColorUtils'
 import slash from 'slash'
 import { BaseFactory } from './BaseFactory'
-import { MetricJsonIdentifier } from '../MetricJsonIdentifier'
-import type { SubmissionFile } from '../File'
+import { MetricType } from '../MetricType'
 
 /**
  * Factory class for creating Comparison objects
@@ -16,66 +15,82 @@ export class ComparisonFactory extends BaseFactory {
   }
 
   /**
-   * Creates a comparison object from a json object created by JPlag
+   * Creates a comparison object from a json object created by by JPlag
    * @param json the json object
    */
-  private static async extractComparison(json: ReportFormatComparison): Promise<Comparison> {
-    await this.loadSubmissionFiles(json.firstSubmissionId)
-    await this.loadSubmissionFiles(json.secondSubmissionId)
-    const filesOfFirstSubmission = store().filesOfSubmission(json.firstSubmissionId)
-    const filesOfSecondSubmission = store().filesOfSubmission(json.secondSubmissionId)
+  private static async extractComparison(json: Record<string, unknown>): Promise<Comparison> {
+    const firstSubmissionId = json.id1 as string
+    const secondSubmissionId = json.id2 as string
+    await this.getFile(`submissionFileIndex.json`)
+      .then(async () => {
+        await this.loadSubmissionFiles(firstSubmissionId)
+        await this.loadSubmissionFiles(secondSubmissionId)
+      })
+      .catch(() => {})
+    const filesOfFirstSubmission = store().filesOfSubmission(firstSubmissionId)
+    const filesOfSecondSubmission = store().filesOfSubmission(secondSubmissionId)
 
-    const matches: Match[] = json.matches.map((match) => {
-      return {
-        ...match,
-        firstFileName: slash(match.firstFileName),
-        secondFileName: slash(match.secondFileName),
-        colorIndex: -1 // Will be set later
-      }
-    })
+    const matches = json.matches as Array<Record<string, unknown>>
     matches.forEach((match) => {
-      const fileOfFirst = store().getSubmissionFile(json.firstSubmissionId, match.firstFileName)
-      const fileOfSecond = store().getSubmissionFile(json.secondSubmissionId, match.secondFileName)
-
-      if (fileOfFirst == undefined || fileOfSecond == undefined) {
-        throw new Error(
-          `The report viewer expected to find the file ${fileOfFirst == undefined ? match.firstFileName : match.secondFileName} in the submissions, but did not find it.`
-        )
-      }
-
-      fileOfFirst.matchedTokenCount += match.lengthOfFirst
-      fileOfSecond.matchedTokenCount += match.lengthOfSecond
+      store().getSubmissionFile(
+        firstSubmissionId,
+        slash(match.file1 as string)
+      ).matchedTokenCount += match.tokens as number
+      store().getSubmissionFile(
+        secondSubmissionId,
+        slash(match.file2 as string)
+      ).matchedTokenCount += match.tokens as number
     })
+
+    const unColoredMatches = matches.map((match) => this.getMatch(match))
 
     return new Comparison(
-      json.firstSubmissionId,
-      json.secondSubmissionId,
-      this.extractSimilarities(json.similarities),
-      this.getFilesWithDisplayNames(filesOfFirstSubmission),
-      this.getFilesWithDisplayNames(filesOfSecondSubmission),
-      this.colorMatches(matches),
-      json.firstSimilarity,
-      json.secondSimilarity
+      firstSubmissionId,
+      secondSubmissionId,
+      this.extractSimilarities(json),
+      filesOfFirstSubmission,
+      filesOfSecondSubmission,
+      this.colorMatches(unColoredMatches),
+      json.first_similarity as number | undefined,
+      json.second_similarity as number | undefined
     )
   }
 
-  private static extractSimilarities(
-    json: Record<string, number>
-  ): Record<MetricJsonIdentifier, number> {
-    const similarities = {} as Record<MetricJsonIdentifier, number>
-    for (const [key, value] of Object.entries(json)) {
-      similarities[key as MetricJsonIdentifier] = value
+  private static extractSimilarities(json: Record<string, unknown>): Record<MetricType, number> {
+    if (json.similarities) {
+      return this.extractSimilaritiesFromMap(json.similarities as Record<string, number>)
+    } else if (json.similarity) {
+      return this.extractSimilaritiesFromSingleValue(json.similarity as number)
+    }
+    throw new Error('No similarities found in comparison file')
+  }
+
+  /** @deprecated since 5.0.0. Use the new format with {@link extractSimilaritiesFromMap} */
+  private static extractSimilaritiesFromSingleValue(
+    avgSimilarity: number
+  ): Record<MetricType, number> {
+    return {
+      [MetricType.AVERAGE]: avgSimilarity,
+      [MetricType.MAXIMUM]: Number.NaN
+    }
+  }
+
+  private static extractSimilaritiesFromMap(
+    similarityMap: Record<string, number>
+  ): Record<MetricType, number> {
+    const similarities = {} as Record<MetricType, number>
+    for (const [key, value] of Object.entries(similarityMap)) {
+      similarities[key as MetricType] = value
     }
     return similarities
   }
 
   private static async getSubmissionFileList(
     submissionId: string
-  ): Promise<Record<string, { tokenCount: number }>> {
-    const submissionFileIndex: ReportFormatSubmissionFileIndex = JSON.parse(
-      await this.getFile(`submissionFileIndex.json`)
-    )
-    return submissionFileIndex.fileIndexes[submissionId]
+  ): Promise<Record<string, { token_count: number }>> {
+    return JSON.parse(await this.getFile(`submissionFileIndex.json`)).submission_file_indexes[
+      submissionId
+    ]
   }
 
   private static async loadSubmissionFiles(submissionId: string) {
@@ -87,36 +102,44 @@ export class ComparisonFactory extends BaseFactory {
           fileName: slash(filePath),
           submissionId: submissionId,
           data: await this.getSubmissionFileContent(submissionId, slash(filePath)),
-          tokenCount: fileList[filePath].tokenCount,
-          matchedTokenCount: 0,
-          displayFileName: slash(filePath)
+          tokenCount: fileList[filePath].token_count,
+          matchedTokenCount: 0
         })
       }
     } catch (e) {
-      console.error(e)
+      console.log(e)
     }
   }
 
   private static async getSubmissionFileContent(submissionId: string, fileName: string) {
-    const file = store().getSubmissionFile(submissionId, fileName)
-    if (file == undefined) {
-      throw new Error(
-        `The report viewer expected to find the file ${fileName} in the submissions, but did not find it.`
-      )
+    if (store().state.localModeUsed && !store().state.zipModeUsed) {
+      return await this.getLocalFile('files/' + fileName).then((file) => file.text())
     }
-    return file.data
+    return store().getSubmissionFile(submissionId, fileName).data
+  }
+
+  private static getMatch(match: Record<string, unknown>): Match {
+    return {
+      firstFile: slash(match.file1 as string),
+      secondFile: slash(match.file2 as string),
+      startInFirst: match.start1 as number,
+      endInFirst: match.end1 as number,
+      startInSecond: match.start2 as number,
+      endInSecond: match.end2 as number,
+      tokens: match.tokens as number
+    }
   }
 
   private static colorMatches(matches: Match[]): Match[] {
     const maxColorCount = getMatchColorCount()
     let currentColorIndex = 0
     const matchesFirst = Array.from(matches)
-      .sort((a, b) => a.startInFirst.line - b.startInFirst.line)
-      .sort((a, b) => (a.firstFileName > b.firstFileName ? 1 : -1))
+      .sort((a, b) => a.startInFirst - b.startInFirst)
+      .sort((a, b) => (a.firstFile > b.firstFile ? 1 : -1))
     const matchesSecond = Array.from(matches)
-      .sort((a, b) => a.startInSecond.line - b.startInSecond.line)
-      .sort((a, b) => (a.secondFileName > b.secondFileName ? 1 : -1))
-    const sortedSize = Array.from(matches).sort((a, b) => getMatchLength(b) - getMatchLength(a))
+      .sort((a, b) => a.startInSecond - b.startInSecond)
+      .sort((a, b) => (a.secondFile > b.secondFile ? 1 : -1))
+    const sortedSize = Array.from(matches).sort((a, b) => b.tokens - a.tokens)
 
     function isColorAvailable(matchList: Match[], index: number) {
       return (
@@ -147,44 +170,4 @@ export class ComparisonFactory extends BaseFactory {
     }
     return sortedSize
   }
-
-  private static getFilesWithDisplayNames(files: SubmissionFile[]): SubmissionFile[] {
-    if (files.length == 1) {
-      return files
-    }
-    let longestPrefix = files[0].fileName
-    for (let i = 1; i < files.length; i++) {
-      if (longestPrefix == '') {
-        break
-      }
-
-      while (!files[i].fileName.startsWith(longestPrefix)) {
-        longestPrefix = longestPrefix.substring(0, longestPrefix.length - 1)
-      }
-    }
-
-    return files.map((f) => {
-      return {
-        ...f,
-        displayFileName: f.fileName.substring(longestPrefix.length)
-      }
-    })
-  }
-}
-
-interface ReportFormatComparison {
-  firstSubmissionId: string
-  secondSubmissionId: string
-  similarities: Record<string, number>
-  matches: ReportFormatMatch[]
-  firstSimilarity: number
-  secondSimilarity: number
-}
-
-interface ReportFormatSubmissionFileIndex {
-  fileIndexes: Record<string, Record<string, ReportSubmissionFile>>
-}
-
-interface ReportSubmissionFile {
-  tokenCount: number
 }

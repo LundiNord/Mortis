@@ -7,7 +7,6 @@
         <version>${revision}</version>
     </parent>
     <artifactId>emf-metamodel-dynamic</artifactId>
-    <name>JPlag: EMF Metamodel (Dynamic) Language Module</name>
 
     <dependencies>
         <dependency>

@@ -24,6 +24,6 @@ public abstract class CSharpParserBase extends Parser {
         if (localVariableType == null) {
             return true;
         }
-        return !"var".equals(localVariableType.getText());
+        return !localVariableType.getText().equals("var");
     }
 }

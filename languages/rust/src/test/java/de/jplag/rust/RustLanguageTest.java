@@ -42,7 +42,7 @@ class RustLanguageTest {
     public static final double BASELINE_COVERAGE = 0.75;
 
     private final Logger logger = LoggerFactory.getLogger(RustLanguageTest.class);
-    private final String[] testFiles = {"deno_core_runtime.rs", COMPLETE_TEST_FILE};
+    private final String[] testFiles = new String[] {"deno_core_runtime.rs", COMPLETE_TEST_FILE};
     private final File testFileLocation = Path.of("src", "test", "resources", "de", "jplag", "rust").toFile();
     private RustLanguage language;
 
@@ -54,14 +54,13 @@ class RustLanguageTest {
     @Test
     void parseTestFiles() throws ParsingException {
         for (String fileName : testFiles) {
-            List<Token> tokens = language.parse(Set.of(new File(testFileLocation, fileName)), false);
+            List<Token> tokens = language.parse(Set.of(new File(testFileLocation, fileName)));
             String output = TokenPrinter.printTokens(tokens, testFileLocation);
             logger.info(output);
 
             testSourceCoverage(fileName, tokens);
-            if (COMPLETE_TEST_FILE.equals(fileName)) {
+            if (fileName.equals(COMPLETE_TEST_FILE))
                 testTokenCoverage(tokens, fileName);
-            }
         }
     }
 
@@ -79,12 +78,12 @@ class RustLanguageTest {
             // All lines that contain code
             var codeLines = new ArrayList<>(getCodeLines(lines));
             // All lines that contain token
-            var tokenLines = tokens.stream().mapToInt(Token::getStartLine).filter(line -> line != Token.NO_VALUE).distinct().boxed().toList();
+            var tokenLines = tokens.stream().mapToInt(Token::getLine).filter(line -> line != Token.NO_VALUE).distinct().boxed().toList();
 
             // Keep only lines that have no tokens
             codeLines.removeAll(tokenLines);
 
-            double coverage = 1.d - codeLines.size() * 1.d / (codeLines.size() + tokenLines.size());
+            double coverage = 1.d - (codeLines.size() * 1.d / (codeLines.size() + tokenLines.size()));
             if (coverage == 1) {
                 logger.info("All lines covered.");
             } else {
@@ -107,10 +106,11 @@ class RustLanguageTest {
 
         return IntStream.range(1, lines.size() + 1).sequential().filter(idx -> {
             String line = lines.get(idx - 1);
-            if (line.matches(RUST_EMPTY_OR_SINGLE_LINE_COMMENT) || (idx == 1 && line.matches(RUST_SHEBANG))) {
+            if (line.matches(RUST_EMPTY_OR_SINGLE_LINE_COMMENT)) {
                 return false;
-            }
-            if (line.matches(RUST_MULTILINE_COMMENT_BEGIN)) {
+            } else if (idx == 1 && line.matches(RUST_SHEBANG)) {
+                return false;
+            } else if (line.matches(RUST_MULTILINE_COMMENT_BEGIN)) {
                 state.insideMultilineComment = true;
                 return false;
             } else if (state.insideMultilineComment && line.matches(RUST_MULTILINE_COMMENT_END)) {

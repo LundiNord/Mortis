@@ -1,6 +1,8 @@
 package de.jplag.endtoend;
 
+import static de.jplag.options.SimilarityMetric.INTERSECTION;
 import static de.jplag.options.SimilarityMetric.MAX;
+import static de.jplag.options.SimilarityMetric.MIN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -174,12 +176,17 @@ class EndToEndSuiteTest {
         return DynamicTest.dynamicTest(name, () -> {
             assertNotNull(result, "No comparison result could be found");
             List<String> errors = new ArrayList<>();
-            double expected = expectedResult.getSimilarityForMetric(MAX);
-            double actual = MAX.applyAsDouble(result);
-            if (Math.abs(expected - actual) >= EPSILON) {
-                errors.add(formattedValidationError(MAX, expected, actual));
+            for (SimilarityMetric metric : List.of(MIN, MAX)) {
+                double expected = expectedResult.getSimilarityForMetric(metric);
+                double actual = metric.applyAsDouble(result);
+                if (Math.abs(expected - actual) >= EPSILON) {
+                    errors.add(formattedValidationError(metric, expected, actual));
+                }
+                statistics.accept(actual, expected);
             }
-            statistics.accept(actual, expected);
+            if (expectedResult.resultMatchedTokenNumber() != result.getNumberOfMatchedTokens()) {
+                errors.add(formattedValidationError(INTERSECTION, expectedResult.resultMatchedTokenNumber(), result.getNumberOfMatchedTokens()));
+            }
             assertTrue(errors.isEmpty(), createValidationErrorOutput(name, errors, result));
         });
     }
@@ -207,9 +214,10 @@ class EndToEndSuiteTest {
                             "expected non plagiarism comparisons have deviating similarities"));
 
             return DynamicContainer.dynamicContainer("expected plagiarism test", List.of(goldStandardMatch, goldStandardNonMatch));
+        } else {
+            return DynamicTest.dynamicTest("expected plagiarisms skipped",
+                    () -> Assumptions.abort("The expected plagiarisms test is skipped, because no expected plagiarisms are defined."));
         }
-        return DynamicTest.dynamicTest("expected plagiarisms skipped",
-                () -> Assumptions.abort("The expected plagiarisms test is skipped, because no expected plagiarisms are defined."));
     }
 
     /**
@@ -255,8 +263,9 @@ class EndToEndSuiteTest {
         return submission.getTokenList().stream().map(it -> {
             if (Enum.class.isAssignableFrom(it.getType().getClass())) {
                 return ((Enum<?>) it.getType()).name();
+            } else {
+                return it.getType().getDescription();
             }
-            return it.getType().getDescription();
         }).toList();
     }
 }

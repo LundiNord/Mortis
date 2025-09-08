@@ -4,6 +4,7 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.eclipse.emf.ecore.EEnumLiteral;
 import org.eclipse.emf.ecore.ENamedElement;
@@ -18,7 +19,7 @@ import org.eclipse.emf.emfatic.core.generator.emfatic.Writer;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 import de.jplag.TokenTrace;
-import de.jplag.TokenType;
+import de.jplag.emf.MetamodelToken;
 import de.jplag.emf.MetamodelTokenType;
 
 /**
@@ -64,9 +65,14 @@ public final class EmfaticModelView extends AbstractModelView {
         rootPackageIndex = findIndexOfRootPackage(hashedLines);
     }
 
+    /**
+     * Creates a token with tracing information based on an existing one without.
+     * @param token is the existing token without tracing information.
+     * @return the enriched token, with the tracing information corresponding to this view.
+     */
     @Override
-    public TokenTrace getTokenTrace(EObject modelElement, TokenType tokenType) {
-        int lineIndex = calculateLineIndexOf(modelElement, tokenType);
+    public MetamodelToken convertToMetadataEnrichedToken(MetamodelToken token) {
+        int lineIndex = calculateLineIndexOf(token);
         String line = lines.get(lineIndex);
         int columnIndex = indentationOf(line);
         int length = line.length() - columnIndex;
@@ -75,14 +81,15 @@ public final class EmfaticModelView extends AbstractModelView {
         lineIndex++;
         columnIndex += columnIndex == Token.NO_VALUE ? 0 : 1;
 
-        return new TokenTrace(lineIndex, columnIndex, length);
+        TokenTrace trace = new TokenTrace(lineIndex, columnIndex, length);
+        return new MetamodelToken(token.getType(), token.getFile(), trace, token.getEObject());
     }
 
     /**
      * Iterates over a model, replacing the names of all named elements by their hashcode. This allows identifying model
      * elements in subsequently generated Emfatic code while avoiding name collisions.
      */
-    private void replaceElementNamesWithHashes(Resource copiedResource) {
+    private final void replaceElementNamesWithHashes(Resource copiedResource) {
         AbstractMetamodelVisitor renamer = new AbstractMetamodelVisitor() {
             @Override
             protected void visitENamedElement(ENamedElement eNamedElement) {
@@ -96,7 +103,7 @@ public final class EmfaticModelView extends AbstractModelView {
      * Generates Emfatic code from a model resource and splits it into lines with a string builder.
      * @throws ParsingException if the Emfatic writer fails.
      */
-    private List<String> generateEmfaticCode(StringBuilder builder, Resource modelResource) throws ParsingException {
+    private final List<String> generateEmfaticCode(StringBuilder builder, Resource modelResource) throws ParsingException {
         Writer writer = new Writer();
         try {
             String code = writer.write(modelResource, null, null);
@@ -110,7 +117,7 @@ public final class EmfaticModelView extends AbstractModelView {
     /**
      * Calculates the index of the root package declaration, as it has unique syntax in Emfatic.
      */
-    private int findIndexOfRootPackage(List<String> lines) {
+    private final int findIndexOfRootPackage(List<String> lines) {
         for (int index = 0; index < lines.size(); index++) {
             if (lines.get(index).matches(PACKAGE_REGEX)) {
                 return index;
@@ -122,16 +129,18 @@ public final class EmfaticModelView extends AbstractModelView {
     /**
      * Calculates the line index of a metamodel token from the emfatic code. If it cannot be found, the last index is used.
      */
-    private int calculateLineIndexOf(EObject eObject, TokenType tokenType) {
+    private int calculateLineIndexOf(MetamodelToken token) {
         int line = Token.NO_VALUE;
-
-        if (eObject instanceof ENamedElement element) {
-            line = lineIndexOf(element);
-            if (line != Token.NO_VALUE && isEndToken(tokenType)) {
-                line = findEndIndexOf(line);
+        Optional<EObject> optionalEObject = token.getEObject();
+        if (optionalEObject.isPresent()) {
+            EObject eObject = optionalEObject.get();
+            if (eObject instanceof ENamedElement element) {
+                line = lineIndexOf(element);
+                if (line != Token.NO_VALUE && isEndToken(token)) {
+                    line = findEndIndexOf(line);
+                }
             }
         }
-
         if (line == Token.NO_VALUE) {
             return lastLineIndex;
         }
@@ -158,8 +167,8 @@ public final class EmfaticModelView extends AbstractModelView {
     /**
      * Checks if a token is representing a end of a block, e.g. a closing bracket.
      */
-    private boolean isEndToken(TokenType tokenType) {
-        return tokenType instanceof MetamodelTokenType type && type.isEndToken();
+    private boolean isEndToken(Token token) {
+        return token.getType() instanceof MetamodelTokenType type && type.isEndToken();
     }
 
     /**

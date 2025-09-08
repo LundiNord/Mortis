@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test'
 import { uploadFile } from './TestUtils'
 
 test('Test cluster view', async ({ page }) => {
-  await uploadFile('result_small_cluster.jplag', page)
+  await page.goto('/')
+
+  await uploadFile('result_small_cluster.zip', page)
 
   // check for all clusters being shown
   expect(await page.getByText('submissions in cluster').all()).toHaveLength(6)
@@ -19,7 +21,6 @@ test('Test cluster view', async ({ page }) => {
   // Check cluster diagram
   await page.waitForTimeout(3000)
   const radarChart = page.locator('canvas').first()
-  await page.getByRole('combobox').selectOption('C')
   expect(page.getByRole('combobox').first()).toHaveValue('C')
   const clusterImageC = radarChart.screenshot()
   await page.getByRole('combobox').selectOption('B')
@@ -28,7 +29,7 @@ test('Test cluster view', async ({ page }) => {
 
   // Check comparison table
   const comparisonTable = await page.textContent('body')
-  compareTableRow(comparisonTable, 1, 'A', 'C', 99.6, 99.6)
+  compareTableRow(comparisonTable, 1, 'C', 'A', 99.6, 99.6)
   compareTableRow(comparisonTable, 2, 'D', 'C', 76.06, 95.93)
   compareTableRow(comparisonTable, 3, 'D', 'A', 76.06, 95.93)
   compareTableRow(comparisonTable, 4, 'B', 'D', 28.32, 80.85)
@@ -45,6 +46,6 @@ function compareTableRow(
   similarityMAX: number
 ) {
   expect(table).toContain(
-    `${row}${id1}${id2}${similarityAVG.toFixed(2)}%${similarityMAX.toFixed(2)}%`
+    `${row}${id1}${id2}${similarityAVG.toFixed(2)}% ${similarityMAX.toFixed(2)}%`
   )
 }

@@ -8,7 +8,6 @@ import java.util.List;
 import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
-import de.jplag.testutils.TemporaryFileHolder;
 import de.jplag.util.FileUtils;
 
 /**
@@ -17,16 +16,16 @@ import de.jplag.util.FileUtils;
 class InlineTestData implements TestData {
     private final String testData;
 
-    InlineTestData(String testData) {
+    public InlineTestData(String testData) {
         this.testData = testData;
     }
 
     @Override
     public List<Token> parseTokens(Language language) throws ParsingException, IOException {
-        File file = File.createTempFile("testSource", language.fileExtensions().getFirst());
+        File file = File.createTempFile("testSource", language.suffixes()[0]);
         FileUtils.write(file, this.testData);
-        List<Token> tokens = language.parse(Collections.singleton(file), false);
-        TemporaryFileHolder.temporaryFiles.add(file);
+        List<Token> tokens = language.parse(Collections.singleton(file));
+        file.delete();
         return tokens;
     }
 

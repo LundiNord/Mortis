@@ -5,12 +5,8 @@
  * @property strength - The strength of the cluster
  * @property members - The ids of the submissions in the cluster
  */
-export interface Cluster extends ReportFormatCluster {
-  index: number
-}
-
-export interface ReportFormatCluster {
+export type Cluster = {
   averageSimilarity: number
   strength: number
-  members: string[]
+  members: Array<string>
 }

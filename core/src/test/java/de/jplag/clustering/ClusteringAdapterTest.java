@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.apache.commons.math3.linear.RealMatrix;
@@ -18,10 +19,10 @@ import de.jplag.JPlagComparison;
 import de.jplag.Submission;
 import de.jplag.clustering.algorithm.GenericClusteringAlgorithm;
 
-class ClusteringAdapterTest {
+public class ClusteringAdapterTest {
 
     @Test
-    void testClustering() {
+    public void testClustering() {
         List<Submission> submissions = IntStream.range(0, 4).mapToObj(x -> mock(Submission.class)).toList();
         List<JPlagComparison> comparisons = new ArrayList<>(6);
         for (int i = 0; i < submissions.size(); i++) {
@@ -37,7 +38,7 @@ class ClusteringAdapterTest {
         GenericClusteringAlgorithm algorithm = mock(GenericClusteringAlgorithm.class);
         when(algorithm.cluster(any(RealMatrix.class))).then((InvocationOnMock invocation) -> {
             RealMatrix arg = invocation.getArgument(0);
-            return List.of(IntStream.range(0, arg.getRowDimension()).boxed().toList());
+            return List.of(IntStream.range(0, arg.getRowDimension()).boxed().collect(Collectors.toList()));
         });
 
         ClusteringAdapter clustering = new ClusteringAdapter(comparisons, x -> 0.0);
@@ -45,7 +46,7 @@ class ClusteringAdapterTest {
 
         Collection<Collection<Submission>> expectedResult = List.of(submissions);
 
-        assertEquals(expectedResult, clusteringResult.getClusters().stream().map(Cluster::getMembers).toList());
+        assertEquals(expectedResult, clusteringResult.getClusters().stream().map(Cluster::getMembers).collect(Collectors.toList()));
     }
 
 }

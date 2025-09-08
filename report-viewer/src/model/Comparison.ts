@@ -1,8 +1,7 @@
 import type { Match } from './Match'
 import type { SubmissionFile } from '@/model/File'
 import { MatchInSingleFile } from './MatchInSingleFile'
-import type { MetricJsonIdentifier } from './MetricJsonIdentifier'
-import slash from 'slash'
+import type { MetricType } from './MetricType'
 
 /**
  * Comparison model used by the ComparisonView
@@ -10,22 +9,22 @@ import slash from 'slash'
 export class Comparison {
   private readonly _firstSubmissionId: string
   private readonly _secondSubmissionId: string
-  private readonly _similarities: Record<MetricJsonIdentifier, number>
-  private readonly _filesOfFirstSubmission: SubmissionFile[]
-  private readonly _filesOfSecondSubmission: SubmissionFile[]
-  private readonly _allMatches: Array<Match>
-  private readonly _firstSimilarity: number
-  private readonly _secondSimilarity: number
+  private readonly _similarities: Record<MetricType, number>
+  private _filesOfFirstSubmission: SubmissionFile[]
+  private _filesOfSecondSubmission: SubmissionFile[]
+  private _allMatches: Array<Match>
+  private readonly _firstSimilarity?: number
+  private readonly _secondSimilarity?: number
 
   constructor(
     firstSubmissionId: string,
     secondSubmissionId: string,
-    similarities: Record<MetricJsonIdentifier, number>,
+    similarities: Record<MetricType, number>,
     filesOfFirstSubmission: SubmissionFile[],
     filesOfSecondSubmission: SubmissionFile[],
     allMatches: Array<Match>,
-    firstSimilarity: number,
-    secondSimilarity: number
+    firstSimilarity?: number,
+    secondSimilarity?: number
   ) {
     this._firstSubmissionId = firstSubmissionId
     this._secondSubmissionId = secondSubmissionId
@@ -93,18 +92,18 @@ export class Comparison {
     return this._similarities
   }
 
-  get firstSimilarity(): number {
+  get firstSimilarity(): number | undefined {
     return this._firstSimilarity
   }
 
-  get secondSimilarity(): number {
+  get secondSimilarity(): number | undefined {
     return this._secondSimilarity
   }
 
   private groupMatchesByFileName(index: 1 | 2): Map<string, Array<MatchInSingleFile>> {
     const acc = new Map<string, Array<MatchInSingleFile>>()
     this._allMatches.forEach((val) => {
-      const name = slash(index === 1 ? val.firstFileName : val.secondFileName)
+      const name = index === 1 ? (val.firstFile as string) : (val.secondFile as string)
 
       if (!acc.get(name)) {
         acc.set(name, [])

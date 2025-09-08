@@ -69,10 +69,10 @@ public final class TokenPrinter {
      * Creates a string representation of a collection of files line by line and adds the tokens under the lines.
      * @param tokenList is the list of tokens parsed from the files.
      * @param rootDirectory is the common directory of the files.
-     * @param viewFileExtension is the optional view file extension.
+     * @param suffix is the optional view file suffix.
      * @return the string representation.
      */
-    public static String printTokens(List<Token> tokenList, File rootDirectory, Optional<String> viewFileExtension) {
+    public static String printTokens(List<Token> tokenList, File rootDirectory, Optional<String> suffix) {
         PrinterOutputBuilder builder = new PrinterOutputBuilder();
         Map<File, List<Token>> fileToTokens = groupTokensByFile(tokenList);
 
@@ -83,7 +83,7 @@ public final class TokenPrinter {
                 builder.append("<unknown path>");
             }
 
-            List<LineData> lineDatas = getLineData(fileTokens, viewFileExtension);
+            List<LineData> lineDatas = getLineData(fileTokens, suffix);
             lineDatas.forEach(lineData -> {
                 builder.setLine(lineData.lineNumber());
 
@@ -126,11 +126,11 @@ public final class TokenPrinter {
         return builder.toString();
     }
 
-    private static List<LineData> getLineData(List<Token> fileTokens, Optional<String> viewFileExtension) {
+    private static List<LineData> getLineData(List<Token> fileTokens, Optional<String> suffix) {
         // We expect that all fileTokens share the same Token.file!
         File file = fileTokens.get(0).getFile();
-        if (viewFileExtension.isPresent()) {
-            file = new File(file.getPath() + viewFileExtension.get());
+        if (suffix.isPresent()) {
+            file = new File(file.getPath() + suffix.get());
         }
 
         // Sort tokens by file and line -> tokens can be processed without any further checks
@@ -193,7 +193,7 @@ public final class TokenPrinter {
     /**
      * A proxy for the StringBuilder that keeps track of the position inside the output.
      */
-    private static final class PrinterOutputBuilder {
+    private static class PrinterOutputBuilder {
         public static final String LINE_SEPARATOR = System.lineSeparator();
         private final StringBuilder builder = new StringBuilder();
         private int columnIndex = 1;

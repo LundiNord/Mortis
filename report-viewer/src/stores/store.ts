@@ -1,9 +1,7 @@
 import { defineStore } from 'pinia'
 import type { State, UIState } from './state'
-import { MetricJsonIdentifier } from '@/model/MetricJsonIdentifier'
+import { MetricType } from '@/model/MetricType'
 import type { SubmissionFile, File } from '@/model/File'
-import { FileSortingOptions } from '@/model/ui/FileSortingOptions'
-import { Column, Direction } from '@/model/ui/ComparisonSorting'
 
 /**
  * The store is a global state management system. It is used to store the state of the application.
@@ -16,22 +14,23 @@ const store = defineStore('store', {
       anonymousIds: {},
       files: {},
       submissions: {},
+      // Mode that was used to load the files
+      localModeUsed: false,
+      zipModeUsed: false,
+      singleModeUsed: false,
+      // only used in single mode
+      singleFillRawContent: '',
       fileIdToDisplayName: new Map(),
       uploadedFileName: ''
     },
     uiState: {
       useDarkMode: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches,
-      comparisonTableSorting: {
-        column: Column.averageSimilarity,
-        direction: Direction.descending
-      },
+      comparisonTableSortingMetric: MetricType.AVERAGE,
+      comparisonTableClusterSorting: false,
       distributionChartConfig: {
-        metric: MetricJsonIdentifier.AVERAGE_SIMILARITY,
-        xScale: 'linear',
-        bucketCount: 10
-      },
-      fileSorting: FileSortingOptions.ALPHABETICAL,
-      comparisonTableSecondaryMetric: MetricJsonIdentifier.MAXIMUM_SIMILARITY
+        metric: MetricType.AVERAGE,
+        xScale: 'linear'
+      }
     }
   }),
   getters: {
@@ -50,8 +49,8 @@ const store = defineStore('store', {
      */
     getSubmissionFile:
       (state) =>
-      (submissionId: string, fileName: string): SubmissionFile | undefined => {
-        return state.state.submissions[submissionId].get(fileName)
+      (submissionId: string, fileName: string): SubmissionFile => {
+        return state.state.submissions[submissionId].get(fileName) as SubmissionFile
       },
     /**
      * @param name the name of the submission
@@ -129,6 +128,10 @@ const store = defineStore('store', {
         anonymousIds: {},
         files: {},
         submissions: {},
+        localModeUsed: false,
+        zipModeUsed: false,
+        singleModeUsed: false,
+        singleFillRawContent: '',
         fileIdToDisplayName: new Map(),
         uploadedFileName: ''
       }
@@ -190,6 +193,22 @@ const store = defineStore('store', {
         submissionFile.fileName,
         submissionFile
       )
+    },
+    /**
+     * Sets the loading type
+     * @param payload Type used to input JPlag results
+     */
+    setLoadingType(loadingType: 'zip' | 'local' | 'single') {
+      this.state.localModeUsed = loadingType == 'local'
+      this.state.zipModeUsed = loadingType == 'zip'
+      this.state.singleModeUsed = loadingType == 'single'
+    },
+    /**
+     * Sets the raw content of the single file mode
+     * @param payload Raw content of the single file mode
+     */
+    setSingleFileRawContent(payload: string) {
+      this.state.singleFillRawContent = payload
     },
     /**
      * Switches whether darkMode is being used for the UI

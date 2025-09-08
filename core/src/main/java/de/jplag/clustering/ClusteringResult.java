@@ -76,14 +76,12 @@ public class ClusteringResult<T> {
             RealMatrix percentagesOfSimilaritySums = new Array2DRowRealMatrix(clustering.size(), clustering.size());
             percentagesOfSimilaritySums = percentagesOfSimilaritySums.scalarMultiply(0);
             for (int i = 0; i < numberOfSubmissions; i++) {
-                if (!clusterIndicesOfSubmissionIndices.containsKey(i)) {
+                if (!clusterIndicesOfSubmissionIndices.containsKey(i))
                     continue;
-                }
                 int clusterA = clusterIndicesOfSubmissionIndices.get(i);
                 for (int j = i + 1; j < numberOfSubmissions; j++) {
-                    if (!clusterIndicesOfSubmissionIndices.containsKey(j)) {
+                    if (!clusterIndicesOfSubmissionIndices.containsKey(j))
                         continue;
-                    }
                     int clusterB = clusterIndicesOfSubmissionIndices.get(j);
                     percentagesOfSimilaritySums.addToEntry(clusterA, clusterB, similarity.getEntry(i, j));
                     percentagesOfSimilaritySums.addToEntry(clusterB, clusterA, similarity.getEntry(i, j));
@@ -113,7 +111,7 @@ public class ClusteringResult<T> {
             }
         }
         int nMinusOne = cluster.size() - 1;
-        double numberOfComparisons = nMinusOne * (nMinusOne + 1) / 2.0;
+        double numberOfComparisons = (nMinusOne * (nMinusOne + 1)) / 2.0;
         /*
          * Use Gauss sum to calculate number of comparisons in cluster: Given cluster of size n we need Gauss sum of n-1
          * comparisons: compare first element of cluster to all other except itself: n-1 comparisons. compare second element to

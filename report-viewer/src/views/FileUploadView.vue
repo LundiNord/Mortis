@@ -10,41 +10,36 @@
     <div class="w-screen">
       <div>
         <img
-          v-if="store().uiState.useDarkMode"
           class="mx-auto mt-8 h-auto w-60"
-          height="168"
-          width="240"
           src="@/assets/jplag-light-transparent.png"
           alt="JPlag Logo"
+          v-if="store().uiState.useDarkMode"
         />
         <img
-          v-else
           class="mx-auto mt-8 h-auto w-60"
-          height="168"
-          width="240"
           src="@/assets/jplag-dark-transparent.png"
           alt="JPlag Logo"
+          v-else
         />
       </div>
       <h1 class="text-7xl">JPlag Report Viewer</h1>
       <div v-if="!hasQueryFile && !loadingFiles && !exampleFiles">
         <div
-          class="border-accent-dark bg-accent/25 mx-auto mt-10 flex w-96 cursor-pointer flex-col justify-center rounded-md border px-5 py-5"
+          class="mx-auto mt-10 flex w-96 cursor-pointer flex-col justify-center rounded-md border-1 border-accent-dark bg-accent bg-opacity-25 px-5 py-5"
           @click="uploadFileThroughWindow()"
         >
-          <div>Drag and Drop report file on this page</div>
+          <div>Drag and Drop zip/Json file on this page</div>
           <div>Or click here to select a file</div>
         </div>
         <div>(No files will be uploaded)</div>
-        <a
-          href="https://github.com/jplag/JPlag/wiki/1.-How-to-Use-JPlag"
-          target="_blank"
-          class="text-link-dark dark:text-link underline"
-        >
-          How to use JPlag
-        </a>
+        <Button class="mx-auto mt-8 w-fit" @click="continueWithLocal" v-if="localFiles">
+          Continue with local files
+        </Button>
       </div>
-      <LoadingCircle v-else-if="loadingFiles || exampleFiles" class="space-y-5 pt-5" />
+      <LoadingCircle v-else-if="loadingFiles" class="space-y-5 pt-5" />
+      <div v-else-if="exampleFiles" class="pt-5">
+        <Button class="mx-auto w-fit text-xl" @click="continueWithLocal()"> View Example </Button>
+      </div>
       <div v-if="errors.length > 0" class="text-error">
         <p>{{ getErrorText() }}</p>
         <p>For more details check the console.</p>
@@ -59,18 +54,27 @@ import { onErrorCaptured, ref, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { router } from '@/router'
 import { store } from '@/stores/store'
+import Button from '@/components/ButtonComponent.vue'
 import VersionInfoComponent from '@/components/VersionInfoComponent.vue'
 import LoadingCircle from '@/components/LoadingCircle.vue'
-import { ReportFileHandler } from '@/model/fileHandling/ReportFileHandler'
+import { ZipFileHandler } from '@/model/fileHandling/ZipFileHandler'
+import { JsonFileHandler } from '@/model/fileHandling/JsonFileHandler'
 import { BaseFactory } from '@/model/factories/BaseFactory'
 
 store().clearStore()
 
-const exampleFiles = ref(import.meta.env.MODE == 'demo' || import.meta.env.MODE == 'dev-demo')
+const exampleFiles = ref(import.meta.env.MODE == 'demo')
+const localFiles = ref(false)
+// Checks whether local files exist
+BaseFactory.getLocalFile('files/overview.json')
+  .then(() => {
+    localFiles.value = true
+  })
+  .catch(() => {})
 
-BaseFactory.useLocalReportFileMode().then((value) => {
+BaseFactory.useLocalZipMode().then((value) => {
   if (value) {
-    store().state.uploadedFileName = BaseFactory.reportFileName
+    store().state.uploadedFileName = BaseFactory.zipFileName
     navigateToOverview()
   }
 })
@@ -78,7 +82,7 @@ BaseFactory.useLocalReportFileMode().then((value) => {
 document.title = 'JPlag Report Viewer'
 
 const loadingFiles = ref(false)
-type fileMethod = 'query' | 'upload' | 'unknown'
+type fileMethod = 'query' | 'local' | 'upload' | 'unknown'
 const errors: Ref<{ error: Error; source: fileMethod }[]> = ref([])
 
 // Loads file passed in query param, if any.
@@ -104,20 +108,36 @@ function navigateToOverview() {
 }
 
 /**
+ * Handles a json file on drop. It read the file and passes the file string to next window.
+ * @param file The json file to handle
+ */
+async function handleJsonFile(file: Blob) {
+  try {
+    await new JsonFileHandler().handleFile(file)
+  } catch (e) {
+    registerError(e as Error, 'upload')
+    return
+  }
+  store().setLoadingType('single')
+  navigateToOverview()
+}
+
+/**
  * Handles a file on drop. It determines the file type and passes it to the corresponding handler.
  * @param file File to handle
  */
 async function handleFile(file: Blob) {
   loadingFiles.value = true
-  // empty case is for .jplag files
   switch (file.type) {
     case 'application/zip':
     case 'application/zip-compressed':
     case 'application/x-zip-compressed':
     case 'application/x-zip':
-    case '':
-      await new ReportFileHandler().handleFile(file)
+      store().setLoadingType('zip')
+      await new ZipFileHandler().handleFile(file)
       return navigateToOverview()
+    case 'application/json':
+      return await handleJsonFile(file)
     default:
       throw new Error(`Unknown MIME type '${file.type}'`)
   }
@@ -144,7 +164,7 @@ async function uploadFileOnDrag(e: DragEvent) {
 async function uploadFileThroughWindow() {
   let input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.jplag,.zip'
+  input.accept = '.zip,.json'
   input.multiple = false
   input.onchange = () => {
     const files = input.files
@@ -176,6 +196,15 @@ async function loadQueryFile(url: URL) {
   }
 }
 
+/**
+ * Handles click on Continue with local files.
+ */
+function continueWithLocal() {
+  store().state.uploadedFileName = exampleFiles.value ? 'progpedia.zip' : BaseFactory.zipFileName
+  store().setLoadingType('local')
+  navigateToOverview()
+}
+
 function registerError(error: Error, source: fileMethod) {
   loadingFiles.value = false
   store().state.uploadedFileName = ''
@@ -190,6 +219,7 @@ function getErrorText() {
     }
     const longNames = {
       query: 'querying files',
+      local: 'getting local files',
       upload: 'loading files'
     }
     return 'Error during ' + longNames[source]
@@ -202,9 +232,4 @@ onErrorCaptured((error) => {
   registerError(error, 'unknown')
   return false
 })
-
-if (exampleFiles.value) {
-  store().state.uploadedFileName = 'progpedia.jplag'
-  navigateToOverview()
-}
 </script>

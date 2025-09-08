@@ -6,38 +6,47 @@ import java.util.Set;
 
 import org.kohsuke.MetaInfServices;
 
-import de.jplag.Language;
 import de.jplag.ParsingException;
 import de.jplag.Token;
 
 /**
  * This represents the R language as a language supported by JPlag.
  */
-@MetaInfServices(Language.class)
-public class RLanguage implements Language {
+@MetaInfServices(de.jplag.Language.class)
+public class RLanguage implements de.jplag.Language {
+
+    private static final String NAME = "R Parser";
+    private static final String IDENTIFIER = "rlang";
+    private static final int DEFAULT_MIN_TOKEN_MATCH = 8;
+    private static final String[] FILE_EXTENSION = {".R", ".r"};
+    private final RParserAdapter parserAdapter;
+
+    public RLanguage() {
+        this.parserAdapter = new RParserAdapter();
+    }
 
     @Override
-    public List<String> fileExtensions() {
-        return List.of(".R");
+    public String[] suffixes() {
+        return FILE_EXTENSION;
     }
 
     @Override
     public String getName() {
-        return "R";
+        return NAME;
     }
 
     @Override
     public String getIdentifier() {
-        return "rlang";
+        return IDENTIFIER;
     }
 
     @Override
     public int minimumTokenMatch() {
-        return 8;
+        return DEFAULT_MIN_TOKEN_MATCH;
     }
 
     @Override
     public List<Token> parse(Set<File> files, boolean normalize) throws ParsingException {
-        return new RParserAdapter().parse(files);
+        return parserAdapter.parse(files);
     }
 }

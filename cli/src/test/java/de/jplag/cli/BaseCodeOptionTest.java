@@ -3,32 +3,21 @@ package de.jplag.cli;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import java.io.IOException;
-
 import org.junit.jupiter.api.Test;
 
-import de.jplag.cli.test.CliArgument;
-import de.jplag.cli.test.CliResult;
-import de.jplag.cli.test.CliTest;
-import de.jplag.exceptions.ExitException;
-import de.jplag.options.JPlagOptions;
-
-class BaseCodeOptionTest extends CliTest {
+class BaseCodeOptionTest extends CommandLineInterfaceTest {
 
     private static final String NAME = "BaseCodeName";
 
     @Test
-    void testDefaultValue() throws ExitException, IOException {
-        JPlagOptions options = runCli().jPlagOptions();
-
+    void testDefaultValue() throws CliException {
+        buildOptionsFromCLI(defaultArguments());
         assertNull(options.baseCodeSubmissionDirectory());
     }
 
     @Test
-    void testCustomName() throws ExitException, IOException {
-        CliResult result = runCli(options -> options.with(CliArgument.BASE_CODE, NAME));
-        JPlagOptions options = result.jPlagOptions();
-
+    void testCustomName() throws CliException {
+        buildOptionsFromCLI(defaultArguments().baseCode(NAME));
         assertEquals(NAME, options.baseCodeSubmissionDirectory().getName());
     }
 }

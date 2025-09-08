@@ -8,7 +8,7 @@
         <version>${revision}</version>
     </parent>
     <artifactId>language-api</artifactId>
-    <name>JPlag: API for Language Modules</name>
+    <name>JPlag Language API</name>
     <description>Language API for JPlag language modules</description>
     <dependencies>
         <dependency>
@@ -18,7 +18,7 @@
         <dependency>
             <groupId>com.ibm.icu</groupId>
             <artifactId>icu4j-charset</artifactId>
-            <version>77.1</version>
+            <version>74.2</version>
         </dependency>
     </dependencies>
 </project>

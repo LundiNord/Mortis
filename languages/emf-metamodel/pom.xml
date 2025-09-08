@@ -7,18 +7,12 @@
         <version>${revision}</version>
     </parent>
     <artifactId>emf-metamodel</artifactId>
-    <name>JPlag: EMF Metamodel Language Module</name>
 
     <dependencies>
         <dependency>
             <groupId>org.eclipse.emfatic</groupId>
             <artifactId>org.eclipse.emfatic.core</artifactId>
             <version>${emfatic.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.platform</groupId>
-            <artifactId>org.eclipse.core.resources</artifactId>
-            <version>${eclipse.core.version}</version>
         </dependency>
         <dependency>
             <groupId>org.eclipse.emf</groupId>

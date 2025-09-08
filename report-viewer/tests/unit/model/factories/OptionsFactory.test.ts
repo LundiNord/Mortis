@@ -1,52 +1,63 @@
-import { beforeEach, describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, vi, expect } from 'vitest'
 import { OptionsFactory } from '@/model/factories/OptionsFactory'
 import { ParserLanguage } from '@/model/Language'
-import { MetricJsonIdentifier } from '@/model/MetricJsonIdentifier'
-import validOptions from './assets/ValidOptions.json'
-import { setActivePinia, createPinia } from 'pinia'
-import { store } from '@/stores/store'
+import { MetricType } from '@/model/MetricType'
+import validOptions from './ValidOptions.json'
+
+const store = {
+  state: {
+    localModeUsed: false,
+    zipModeUsed: true,
+    singleModeUsed: false,
+    files: {
+      'options.json': JSON.stringify(validOptions)
+    }
+  }
+}
 
 describe('Test JSON to Options', async () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
+  beforeAll(() => {
+    vi.mock('@/stores/store', () => ({
+      store: vi.fn(() => {
+        return store
+      })
+    }))
   })
 
   it('Test Valid JSON', async () => {
-    store().state.files['options.json'] = JSON.stringify(validOptions)
     const result = await OptionsFactory.getCliOptions()
 
     expect(result).toEqual({
       language: ParserLanguage.JAVA,
-      minimumTokenMatch: 9,
+      minTokenMatch: 9,
       submissionDirectories: ['.\\files'],
-      oldSubmissionDirectories: ['old'],
-      baseCodeSubmissionDirectory: '.',
-      subdirectoryName: 'src/',
+      oldDirectories: ['old'],
+      baseDirectory: '.',
+      subDirectoryName: 'src/',
       fileSuffixes: ['.java', '.JAVA'],
       exclusionFileName: 'ex.txt',
-      similarityMetric: MetricJsonIdentifier.AVERAGE_SIMILARITY,
+      similarityMetric: MetricType.AVERAGE,
       similarityThreshold: 0.0,
-      maximumNumberOfComparisons: 500,
-      clusteringOptions: {
+      maxNumberComparisons: 500,
+      clusterOptions: {
         enabled: true,
-        metric: MetricJsonIdentifier.AVERAGE_SIMILARITY,
-        spectralKernelBandwidth: 20.0,
+        similarityMetric: MetricType.AVERAGE,
+        spectralBandwidth: 20.0,
         spectralGaussianProcessVariance: 0.0025000000000000005,
         spectralMinRuns: 5,
         spectralMaxRuns: 50,
-        spectralMaxKMeansIterationPerRun: 200,
+        spectralMaxKMeansIterations: 200,
         agglomerativeThreshold: 0.2,
         preprocessor: 'Cumulative Distribution Function',
         algorithm: 'Spectral',
-        agglomerativeInterClusterSimilarity: 'Average',
+        interClusterSimilarity: 'Average',
         preprocessorThreshold: 0.2,
         preprocessorPercentile: 0.5
       },
       mergingOptions: {
         enabled: false,
-        minimumNeighborLength: 0,
-        maximumGapSize: 0,
-        minimumRequiredMerges: 3
+        minNeighborLength: 0,
+        maxGapSize: 0
       }
     })
   })

@@ -12,7 +12,7 @@ import java.util.zip.ZipFile;
 /**
  * Helper class to perform all necessary operations or functions on files or folders.
  */
-public final class FileHelper {
+public class FileHelper {
     private static final int ZIP_THRESHOLD_ENTRIES = 100000;
     private static final int ZIP_THRESHOLD_SIZE = 1000000000;
     private static final double ZIP_THRESHOLD_RATIO = 10;
@@ -92,7 +92,7 @@ public final class FileHelper {
                     }
                 }
 
-                if (totalSizeArchive > ZIP_THRESHOLD_SIZE || totalEntriesArchive > ZIP_THRESHOLD_ENTRIES) {
+                if ((totalSizeArchive > ZIP_THRESHOLD_SIZE) || (totalEntriesArchive > ZIP_THRESHOLD_ENTRIES)) {
                     throw new IllegalStateException(String.format(ZIP_BOMB_ERROR_MESSAGE, zip.getAbsolutePath()));
                 }
             }

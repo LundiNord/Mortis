@@ -1,57 +1,30 @@
 <template>
-  <div
-    class="grid grid-cols-1 grid-rows-4 space-y-2 gap-x-2 md:grid-cols-[auto_1fr_auto] md:grid-rows-[auto_auto]"
-  >
-    <h2 class="col-start-1 row-start-1">{{ header }}</h2>
-    <ToolTipComponent
-      direction="left"
-      class="col-start-1 row-start-2 w-full max-w-full md:col-start-2 md:row-start-1"
-      :show-info-symbol="false"
-    >
-      <template #default>
-        <SearchBarComponent
-          v-model="searchStringValue"
-          class="w-full"
-          placeholder="Filter/Unhide Comparisons"
-        />
-      </template>
-      <template #tooltip>
-        <p class="text-sm whitespace-pre">
-          Type in the name of a submission to only show comparisons that contain this submission.
-        </p>
-        <p class="text-sm whitespace-pre">Fully written out names get unhidden.</p>
-        <p class="text-sm whitespace-pre">
-          You can also filter by index by entering a number or typing <i>index:number</i>
-        </p>
-        <p class="text-sm whitespace-pre">
-          You can filter for specific similarity thresholds via &lt;/&gt;/&lt;=/&gt;= followed by
-          the percentage. <br />
-          You can filter for a specific metric by prefacing the percentage with the short metric
-          name (e.g. <i>avg:>80</i>)
-        </p>
-      </template>
-    </ToolTipComponent>
+  <div class="space-y-2">
+    <div class="flex flex-row flex-wrap items-center gap-x-8 gap-y-2">
+      <h2>{{ header }}</h2>
+      <ToolTipComponent direction="bottom" class="min-w-[50%] flex-grow">
+        <template #default>
+          <SearchBarComponent placeholder="Filter/Unhide Comparisons" v-model="searchStringValue" />
+        </template>
+        <template #tooltip>
+          <p class="whitespace-pre text-sm">
+            Type in the name of a submission to only show comparisons that contain this submission.
+          </p>
+          <p class="whitespace-pre text-sm">Fully written out names get unhidden.</p>
+        </template>
+      </ToolTipComponent>
 
-    <ButtonComponent
-      class="col-start-1 row-start-3 w-30 min-w-fit whitespace-nowrap md:col-start-3 md:row-start-1"
-      @click="changeAnonymousForAll()"
-    >
-      {{
-        store().state.anonymous.size == store().getSubmissionIds.length
-          ? 'Show All'
-          : 'Anonymize All'
-      }}
-    </ButtonComponent>
-    <MetricSelector
-      class="col-start-1 row-start-4 md:col-span-3 md:col-start-1 md:row-start-2"
-      title="Secondary Metric:"
-      :default-selected="store().uiState.comparisonTableSecondaryMetric"
-      :metrics="secondaryMetricOptions"
-      :max-tool-tip-width="200"
-      tooltip-direction="bottom"
-      @selection-changed="
-        (metric: MetricJsonIdentifier) => (store().uiState.comparisonTableSecondaryMetric = metric)
-      "
+      <ButtonComponent class="w-24" @click="changeAnonymousForAll()">
+        {{
+          store().state.anonymous.size == store().getSubmissionIds.length ? 'Show All' : 'Hide All'
+        }}
+      </ButtonComponent>
+    </div>
+    <OptionsSelector
+      title="Sort By:"
+      :defaultSelected="getSortingMetric()"
+      :labels="tableSortingOptions"
+      @selection-changed="(index: number) => changeSortingMetric(index)"
     />
   </div>
 </template>
@@ -61,14 +34,19 @@ import { computed } from 'vue'
 import SearchBarComponent from './SearchBarComponent.vue'
 import ToolTipComponent from './ToolTipComponent.vue'
 import ButtonComponent from './ButtonComponent.vue'
+import OptionsSelector from './optionsSelectors/OptionsSelectorComponent.vue'
 import { store } from '@/stores/store'
-import { MetricJsonIdentifier } from '@/model/MetricJsonIdentifier'
-import MetricSelector from './optionsSelectors/MetricSelector.vue'
+import { MetricType, metricToolTips } from '@/model/MetricType'
+import type { ToolTipLabel } from '@/model/ui/ToolTip'
 
 const props = defineProps({
   searchString: {
     type: String,
     default: ''
+  },
+  enableClusterSorting: {
+    type: Boolean,
+    default: true
   },
   header: {
     type: String,
@@ -96,12 +74,39 @@ const searchStringValue = computed({
     }
 
     for (const submissionId of store().getSubmissionIds) {
-      const submissionParts = store().submissionDisplayName(submissionId).toLowerCase().split(/ +/g)
+      const submissionParts = submissionId.toLowerCase().split(/ +/g)
       if (submissionParts.every((part) => searchParts.includes(part))) {
         store().state.anonymous.delete(submissionId)
       }
     }
   }
+})
+
+function changeSortingMetric(index: number) {
+  store().uiState.comparisonTableSortingMetric =
+    index < tableSortingMetricOptions.length ? tableSortingMetricOptions[index] : MetricType.AVERAGE
+  store().uiState.comparisonTableClusterSorting = tableSortingOptions.value[index] == 'Cluster'
+}
+
+function getSortingMetric() {
+  if (store().uiState.comparisonTableClusterSorting && props.enableClusterSorting) {
+    return tableSortingOptions.value.indexOf('Cluster')
+  }
+  return tableSortingMetricOptions.indexOf(store().uiState.comparisonTableSortingMetric)
+}
+
+const tableSortingMetricOptions = [MetricType.AVERAGE, MetricType.MAXIMUM]
+const tableSortingOptions = computed(() => {
+  const options: (ToolTipLabel | string)[] = tableSortingMetricOptions.map((metric) => {
+    return {
+      displayValue: metricToolTips[metric].longName,
+      tooltip: metricToolTips[metric].tooltip
+    }
+  })
+  if (props.enableClusterSorting) {
+    options.push('Cluster')
+  }
+  return options
 })
 
 /**
@@ -114,10 +119,4 @@ function changeAnonymousForAll() {
     store().state.anonymous = new Set(store().getSubmissionIds)
   }
 }
-
-const secondaryMetricOptions = [
-  MetricJsonIdentifier.MAXIMUM_SIMILARITY,
-  MetricJsonIdentifier.LONGEST_MATCH,
-  MetricJsonIdentifier.MAXIMUM_LENGTH
-]
 </script>

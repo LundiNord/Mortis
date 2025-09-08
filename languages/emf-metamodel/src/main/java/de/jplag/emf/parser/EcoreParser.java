@@ -8,9 +8,9 @@ import java.util.Set;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 
+import de.jplag.AbstractParser;
 import de.jplag.ParsingException;
 import de.jplag.Token;
-import de.jplag.TokenTrace;
 import de.jplag.TokenType;
 import de.jplag.emf.EmfLanguage;
 import de.jplag.emf.MetamodelToken;
@@ -23,11 +23,18 @@ import de.jplag.emf.util.EmfaticModelView;
 /**
  * Parser for EMF metamodels.
  */
-public class EcoreParser {
+public class EcoreParser extends AbstractParser {
     protected List<Token> tokens;
     protected File currentFile;
     protected AbstractModelView treeView;
     protected AbstractMetamodelVisitor visitor;
+
+    /**
+     * Creates the parser.
+     */
+    public EcoreParser() {
+        EMFUtil.registerEcoreExtension();
+    }
 
     /**
      * Parses all tokens from a set of files.
@@ -61,14 +68,14 @@ public class EcoreParser {
             visitor.visit(root);
         }
         tokens.add(Token.fileEnd(currentFile));
-        treeView.writeToFile(getCorrespondingViewFileExtension());
+        treeView.writeToFile(getCorrespondingViewFileSuffix());
     }
 
     /**
-     * @return the correct view file extension for the model view. Can be overriden in subclasses for alternative views.
+     * @return the correct view file suffix for the model view. Can be overriden in subclasses for alternative views.
      */
-    protected String getCorrespondingViewFileExtension() {
-        return EmfLanguage.VIEW_FILE_EXTENSION;
+    protected String getCorrespondingViewFileSuffix() {
+        return EmfLanguage.VIEW_FILE_SUFFIX;
     }
 
     /**
@@ -103,7 +110,7 @@ public class EcoreParser {
      * @param source is the corresponding {@link EObject} for which the token is added.
      */
     protected void addToken(TokenType type, EObject source) {
-        TokenTrace trace = treeView.getTokenTrace(source, type);
-        tokens.add(new MetamodelToken(type, currentFile, trace, source));
+        MetamodelToken token = new MetamodelToken(type, currentFile, source);
+        tokens.add(treeView.convertToMetadataEnrichedToken(token));
     }
 }

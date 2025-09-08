@@ -28,13 +28,13 @@ class ReportObjectFactoryTest extends TestBase {
     @Test
     void testCreateAndSaveReportWithBasecode() throws ExitException, IOException {
         JPlagResult result = runJPlag(BASECODE, it -> it.withBaseCodeSubmissionDirectory(new File(BASE_PATH, BASECODE_BASE)));
-        File testResult = File.createTempFile("result", ".jplag");
+        File testZip = File.createTempFile("result", ".zip");
 
-        ReportObjectFactory reportObjectFactory = new ReportObjectFactory(testResult);
+        ReportObjectFactory reportObjectFactory = new ReportObjectFactory(testZip);
         reportObjectFactory.createAndSaveReport(result);
 
         assertNotNull(result);
-        assertTrue(isArchive(testResult));
+        assertTrue(isArchive(testZip));
     }
 
     /**
