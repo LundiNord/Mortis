@@ -1,0 +1,35 @@
+package de.jplag.java_cpg.ai.variables.objects;
+
+import de.jplag.java_cpg.ai.variables.values.JavaObject;
+import de.jplag.java_cpg.ai.variables.values.StringValue;
+import de.jplag.java_cpg.ai.variables.values.Value;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.List;
+
+public class Integer extends JavaObject {
+
+    private String PATH = "java.lang";
+    private String NAME = "Integer";
+
+    public Integer() {
+        super();
+    }
+
+    @Override
+    public Value callMethod(@NotNull String methodName, List<Value> paramVars) {
+        switch (methodName) {
+            case "parseInt" -> {
+                assert paramVars.size() == 1;
+                Value value = paramVars.getFirst();
+                switch (value) {
+                    case StringValue str -> {
+                        return str.parseInt();
+                    }
+                    default -> throw new IllegalStateException("Unexpected value: " + value);
+                }
+            }
+            default -> throw new UnsupportedOperationException(methodName);
+        }
+    }
+}

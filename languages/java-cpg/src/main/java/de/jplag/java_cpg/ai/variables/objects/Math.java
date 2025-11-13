@@ -3,6 +3,8 @@ package de.jplag.java_cpg.ai.variables.objects;
 import de.jplag.java_cpg.ai.variables.values.IntValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
 import de.jplag.java_cpg.ai.variables.values.Value;
+import org.checkerframework.dataflow.qual.Pure;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
@@ -14,9 +16,9 @@ public class Math extends JavaObject {
     public Math() {
         super();
     }
-    
+
     @Override
-    public Value callMethod(String methodName, List<Value> paramVars) {
+    public Value callMethod(@NotNull String methodName, List<Value> paramVars) {
         assert methodName != null;
         switch (methodName) {
             case "abs" -> {
@@ -28,7 +30,8 @@ public class Math extends JavaObject {
         }
     }
 
-    private IntValue abs(IntValue x) {
+    @Pure
+    private IntValue abs(@NotNull IntValue x) {
         return x.abs();
     }
 
