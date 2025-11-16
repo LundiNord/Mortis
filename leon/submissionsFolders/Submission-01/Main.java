@@ -23,14 +23,6 @@ public final class Main {
      */
     public static void main(String[] args) {
 
-        int x = 1;
-        switch (x + x < 100) {
-            case true:
-                x++;
-                break;
-            default:
-                x--;
-        }
 
         if (args.length != 0) {
             //System.err.println(ERROR_ARGUMENTS_NOT_SUPPORTED);
