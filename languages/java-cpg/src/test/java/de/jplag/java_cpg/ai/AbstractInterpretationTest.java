@@ -167,6 +167,18 @@ class AbstractInterpretationTest {
         //assertEquals(2, ((IntValue) main.accessField("result")).getValue());
     }
 
+    /**
+     *
+     * @throws ParsingException
+     * @throws InterruptedException
+     */
+    @Test
+    void testQueensFarming() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = interpretFromResource("java/ai/complex");
+        JavaObject main = getMainObject(interpretation);
+        assertNotNull(main);
+    }
+
     private TranslationResult translate(@NotNull Set<File> files) throws ParsingException, InterruptedException {
         InferenceConfiguration inferenceConfiguration =
                 InferenceConfiguration.builder().inferRecords(true).inferDfgForUnresolvedCalls(true).build();
