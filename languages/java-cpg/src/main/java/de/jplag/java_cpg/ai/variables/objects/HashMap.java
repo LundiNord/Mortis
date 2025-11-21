@@ -9,6 +9,9 @@ import java.util.List;
 
 public class HashMap extends JavaObject {
 
+    private static final String PATH = "java.util";
+    private static final String NAME = "HashMap";
+
     @Override
     public Value callMethod(@NotNull String methodName, List<Value> paramVars) {
         switch (methodName) {
