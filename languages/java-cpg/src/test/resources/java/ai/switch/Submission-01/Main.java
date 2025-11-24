@@ -1,13 +1,7 @@
 package edu.kit.informatik;
 
-/**
- * @author ujiqk
- * @version 1.0
- */
 public final class Main {
 
-    private static final String ERROR_ARGUMENTS_NOT_SUPPORTED = "Error: Commandline arguments not supported";
-    private static final String ERROR_ARGUMENTS_NOT_SUPPORTED2;
     private int result;
     private int result2;
 
@@ -15,17 +9,12 @@ public final class Main {
         throw new IllegalStateException();
     }
 
-    /**
-     * @param args Kommandozeilenparameter mit Wert von x.
-     */
     public static void main(String[] args) {
 
         int x = Integer.parseInt(args[0]);
         int z = 500;
-        x = Math.abs(x);
         int y = 100;
 
-        int x = 1;
         switch (x + x < 100) {
             case true:
                 z++;
@@ -37,4 +26,5 @@ public final class Main {
         result = z;
         result2 = y;
     }
+
 }
