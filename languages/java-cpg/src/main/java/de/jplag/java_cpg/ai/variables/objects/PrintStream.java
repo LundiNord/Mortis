@@ -10,8 +10,8 @@ import java.util.List;
 
 public class PrintStream extends JavaObject {
 
-    private static final String PATH = "java.io";
-    private static final String NAME = "PrintStream";
+    private static final java.lang.String PATH = "java.io";
+    private static final java.lang.String NAME = "PrintStream";
 
     public PrintStream() {
         super();
@@ -23,7 +23,7 @@ public class PrintStream extends JavaObject {
     }
 
     @Override
-    public Value callMethod(@NotNull String methodName, List<Value> paramVars) {
+    public Value callMethod(@NotNull java.lang.String methodName, List<Value> paramVars) {
         switch (methodName) {
             case "println", "print" -> {
                 //do nothing
