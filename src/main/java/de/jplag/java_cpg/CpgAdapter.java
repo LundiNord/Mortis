@@ -22,11 +22,10 @@ import de.fraunhofer.aisec.cpg.passes.EvaluationOrderGraphPass;
 import de.fraunhofer.aisec.cpg.passes.ImportResolver;
 import de.fraunhofer.aisec.cpg.passes.JavaExternalTypeHierarchyResolver;
 import de.fraunhofer.aisec.cpg.passes.JavaExtraPass;
-import de.fraunhofer.aisec.cpg.passes.JavaImportResolver;
 import de.fraunhofer.aisec.cpg.passes.Pass;
 import de.fraunhofer.aisec.cpg.passes.ProgramDependenceGraphPass;
-import de.fraunhofer.aisec.cpg.passes.ResolveCallExpressionAmbiguityPass;
-import de.fraunhofer.aisec.cpg.passes.ResolveMemberExpressionAmbiguityPass;
+import de.fraunhofer.aisec.cpg.passes.ResolveCallAmbiguityPass;
+import de.fraunhofer.aisec.cpg.passes.ResolveMemberAmbiguityPass;
 import de.fraunhofer.aisec.cpg.passes.SymbolResolver;
 import de.fraunhofer.aisec.cpg.passes.TypeHierarchyResolver;
 import de.fraunhofer.aisec.cpg.passes.TypeResolver;
@@ -87,11 +86,10 @@ public class CpgAdapter {
             TranslationConfiguration.Builder configBuilder = new TranslationConfiguration.Builder().inferenceConfiguration(inferenceConfiguration)
                     .sourceLocations(files.toArray(new File[] {})).registerLanguage("de.fraunhofer.aisec.cpg.frontends.java.JavaLanguage");
 
-            List<Class<? extends Pass<?>>> passClasses = new ArrayList<>(
-                    List.of(TypeResolver.class, TypeHierarchyResolver.class, JavaExternalTypeHierarchyResolver.class, JavaImportResolver.class,
-                            ImportResolver.class, SymbolResolver.class, DynamicInvokeResolver.class, EvaluationOrderGraphPass.class,
-                            ControlDependenceGraphPass.class, ProgramDependenceGraphPass.class, DFGPass.class, JavaExtraPass.class,
-                            ControlFlowSensitiveDFGPass.class, ResolveCallExpressionAmbiguityPass.class, ResolveMemberExpressionAmbiguityPass.class));
+            List<Class<? extends Pass<?>>> passClasses = new ArrayList<>(List.of(TypeResolver.class, TypeHierarchyResolver.class,
+                    JavaExternalTypeHierarchyResolver.class, ImportResolver.class, SymbolResolver.class, DynamicInvokeResolver.class,
+                    EvaluationOrderGraphPass.class, ControlDependenceGraphPass.class, ProgramDependenceGraphPass.class, DFGPass.class,
+                    JavaExtraPass.class, ControlFlowSensitiveDFGPass.class, ResolveCallAmbiguityPass.class, ResolveMemberAmbiguityPass.class));
             if (methodAnalysisMode) {
                 passClasses.add(AiMethodPass.class);
             } else {
@@ -104,7 +102,7 @@ public class CpgAdapter {
             for (Class<? extends Pass<?>> passClass : passClasses) {
                 configBuilder.registerPass(getKClass(passClass));
             }
-            translationResult = TranslationManager.builder().config(configBuilder.build()).build().analyze().get();
+            translationResult = TranslationManager.builder().config(configBuilder.build()).build().analyze(null, null).get();
         } catch (ConfigurationException | ExecutionException e) {
             throw new ParsingException(List.copyOf(files).getFirst(), e);
         }

@@ -6,8 +6,9 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.fraunhofer.aisec.cpg.graph.AstNode;
 import de.fraunhofer.aisec.cpg.graph.Node;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.Block;
+import de.fraunhofer.aisec.cpg.graph.expressions.Block;
 import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
 
 public final class TransformationUtil {
@@ -34,17 +35,17 @@ public final class TransformationUtil {
             SubgraphWalker.Border lastStatementBorder = getEogBorders(block.get(block.getStatements().size() - 1));
             result.setExits(lastStatementBorder.getExits());
         } else {
-            result = SubgraphWalker.INSTANCE.getEOGPathEdges(astRoot);
+            result = SubgraphWalker.INSTANCE.getEOGPathEdges((AstNode) astRoot);
             if (result.getEntries().isEmpty()) {
-                Node entry = astRoot;
+                AstNode entry = (AstNode) astRoot;
                 while (!entry.getPrevEOG().isEmpty())
-                    entry = entry.getPrevEOG().getFirst();
+                    entry = (AstNode) entry.getPrevEOG().getFirst();
                 result.setEntries(List.of(entry));
             }
             if (result.getExits().isEmpty()) {
-                Node exit = astRoot;
+                AstNode exit = (AstNode) astRoot;
                 while (!exit.getNextEOG().isEmpty())
-                    exit = exit.getNextEOG().getFirst();
+                    exit = (AstNode) exit.getNextEOG().getFirst();
                 result.setExits(List.of(exit));
             }
         }

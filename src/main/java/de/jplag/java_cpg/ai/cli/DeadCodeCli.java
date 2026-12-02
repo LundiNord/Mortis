@@ -1,35 +1,5 @@
 package de.jplag.java_cpg.ai.cli;
 
-import de.fraunhofer.aisec.cpg.ConfigurationException;
-import de.fraunhofer.aisec.cpg.InferenceConfiguration;
-import de.fraunhofer.aisec.cpg.TranslationConfiguration;
-import de.fraunhofer.aisec.cpg.TranslationManager;
-import de.fraunhofer.aisec.cpg.TranslationResult;
-import de.fraunhofer.aisec.cpg.graph.Component;
-import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnitDeclaration;
-import de.fraunhofer.aisec.cpg.passes.ControlDependenceGraphPass;
-import de.fraunhofer.aisec.cpg.passes.ControlFlowSensitiveDFGPass;
-import de.fraunhofer.aisec.cpg.passes.DFGPass;
-import de.fraunhofer.aisec.cpg.passes.DynamicInvokeResolver;
-import de.fraunhofer.aisec.cpg.passes.EvaluationOrderGraphPass;
-import de.fraunhofer.aisec.cpg.passes.ImportResolver;
-import de.fraunhofer.aisec.cpg.passes.JavaExternalTypeHierarchyResolver;
-import de.fraunhofer.aisec.cpg.passes.JavaExtraPass;
-import de.fraunhofer.aisec.cpg.passes.JavaImportResolver;
-import de.fraunhofer.aisec.cpg.passes.Pass;
-import de.fraunhofer.aisec.cpg.passes.ProgramDependenceGraphPass;
-import de.fraunhofer.aisec.cpg.passes.ResolveCallExpressionAmbiguityPass;
-import de.fraunhofer.aisec.cpg.passes.ResolveMemberExpressionAmbiguityPass;
-import de.fraunhofer.aisec.cpg.passes.SymbolResolver;
-import de.fraunhofer.aisec.cpg.passes.TypeHierarchyResolver;
-import de.fraunhofer.aisec.cpg.passes.TypeResolver;
-import de.jplag.java_cpg.ParsingException;
-import de.jplag.java_cpg.ai.AbstractInterpretation;
-import de.jplag.java_cpg.ai.VisitedLinesRecorder;
-import kotlin.jvm.JvmClassMappingKt;
-import kotlin.reflect.KClass;
-import org.jetbrains.annotations.NotNull;
-
 import java.io.File;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -41,6 +11,37 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+
+import org.jetbrains.annotations.NotNull;
+
+import de.fraunhofer.aisec.cpg.ConfigurationException;
+import de.fraunhofer.aisec.cpg.InferenceConfiguration;
+import de.fraunhofer.aisec.cpg.TranslationConfiguration;
+import de.fraunhofer.aisec.cpg.TranslationManager;
+import de.fraunhofer.aisec.cpg.TranslationResult;
+import de.fraunhofer.aisec.cpg.graph.Component;
+import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
+import de.fraunhofer.aisec.cpg.passes.ControlDependenceGraphPass;
+import de.fraunhofer.aisec.cpg.passes.ControlFlowSensitiveDFGPass;
+import de.fraunhofer.aisec.cpg.passes.DFGPass;
+import de.fraunhofer.aisec.cpg.passes.DynamicInvokeResolver;
+import de.fraunhofer.aisec.cpg.passes.EvaluationOrderGraphPass;
+import de.fraunhofer.aisec.cpg.passes.ImportResolver;
+import de.fraunhofer.aisec.cpg.passes.JavaExternalTypeHierarchyResolver;
+import de.fraunhofer.aisec.cpg.passes.JavaExtraPass;
+import de.fraunhofer.aisec.cpg.passes.Pass;
+import de.fraunhofer.aisec.cpg.passes.ProgramDependenceGraphPass;
+import de.fraunhofer.aisec.cpg.passes.ResolveCallAmbiguityPass;
+import de.fraunhofer.aisec.cpg.passes.ResolveMemberAmbiguityPass;
+import de.fraunhofer.aisec.cpg.passes.SymbolResolver;
+import de.fraunhofer.aisec.cpg.passes.TypeHierarchyResolver;
+import de.fraunhofer.aisec.cpg.passes.TypeResolver;
+import de.jplag.java_cpg.ParsingException;
+import de.jplag.java_cpg.ai.AbstractInterpretation;
+import de.jplag.java_cpg.ai.VisitedLinesRecorder;
+
+import kotlin.jvm.JvmClassMappingKt;
+import kotlin.reflect.KClass;
 
 /**
  * Command-line entry point for the dead-code analyzer. Run with the path to a Java source directory; the analysis
@@ -73,8 +74,8 @@ public final class DeadCodeCli {
     }
 
     /**
-     * Runs the abstract interpretation against the given source directory and returns the recorder containing visited
-     * and dead lines.
+     * Runs the abstract interpretation against the given source directory and returns the recorder containing visited and
+     * dead lines.
      * @param sourceDir directory containing the Java source files to analyze.
      * @return a {@link VisitedLinesRecorder} populated with analysis results.
      * @throws ParsingException if the source code cannot be parsed.
@@ -92,7 +93,7 @@ public final class DeadCodeCli {
         try {
             Component comp = result.getComponents().getFirst();
             int translationUnitCount = comp.getTranslationUnits().size();
-            for (TranslationUnitDeclaration translationUnit : comp.getTranslationUnits()) {
+            for (TranslationUnit translationUnit : comp.getTranslationUnits()) {
                 var parent = translationUnit.getName().getParent();
                 boolean isMainTu = parent != null && parent.getLocalName().endsWith("Main");
                 if (isMainTu || translationUnitCount == 1) {
@@ -174,14 +175,13 @@ public final class DeadCodeCli {
             TranslationConfiguration.Builder configBuilder = new TranslationConfiguration.Builder().inferenceConfiguration(inferenceConfiguration)
                     .sourceLocations(files.toArray(new File[] {})).registerLanguage("de.fraunhofer.aisec.cpg.frontends.java.JavaLanguage");
             List<Class<? extends Pass<?>>> passClasses = List.of(TypeResolver.class, TypeHierarchyResolver.class,
-                    JavaExternalTypeHierarchyResolver.class, JavaImportResolver.class, ImportResolver.class, SymbolResolver.class,
-                    DynamicInvokeResolver.class, EvaluationOrderGraphPass.class, ControlDependenceGraphPass.class, ProgramDependenceGraphPass.class,
-                    DFGPass.class, JavaExtraPass.class, ControlFlowSensitiveDFGPass.class, ResolveCallExpressionAmbiguityPass.class,
-                    ResolveMemberExpressionAmbiguityPass.class);
+                    JavaExternalTypeHierarchyResolver.class, ImportResolver.class, SymbolResolver.class, DynamicInvokeResolver.class,
+                    EvaluationOrderGraphPass.class, ControlDependenceGraphPass.class, ProgramDependenceGraphPass.class, DFGPass.class,
+                    JavaExtraPass.class, ControlFlowSensitiveDFGPass.class, ResolveCallAmbiguityPass.class, ResolveMemberAmbiguityPass.class);
             for (Class<? extends Pass<?>> passClass : passClasses) {
                 configBuilder.registerPass(getKClass(passClass));
             }
-            return TranslationManager.builder().config(configBuilder.build()).build().analyze().get();
+            return TranslationManager.builder().config(configBuilder.build()).build().analyze(null, null).get();
         } catch (ExecutionException | ConfigurationException e) {
             throw new ParsingException(List.copyOf(files).getFirst(), e);
         }

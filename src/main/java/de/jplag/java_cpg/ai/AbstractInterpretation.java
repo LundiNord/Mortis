@@ -1,56 +1,66 @@
 package de.jplag.java_cpg.ai;
 
+import static de.jplag.java_cpg.ai.variables.VariableStore.ANONYMOUS_THIS_NAME;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.TestOnly;
+
 import de.fraunhofer.aisec.cpg.graph.BranchingNode;
 import de.fraunhofer.aisec.cpg.graph.Name;
 import de.fraunhofer.aisec.cpg.graph.Node;
-import de.fraunhofer.aisec.cpg.graph.declarations.ConstructorDeclaration;
+import de.fraunhofer.aisec.cpg.graph.declarations.Constructor;
 import de.fraunhofer.aisec.cpg.graph.declarations.Declaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.EnumConstantDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.FieldDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.FunctionDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.MethodDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.NamespaceDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.RecordDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnitDeclaration;
-import de.fraunhofer.aisec.cpg.graph.declarations.VariableDeclaration;
-import de.fraunhofer.aisec.cpg.graph.statements.AssertStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.BreakStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.CaseStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.CatchClause;
-import de.fraunhofer.aisec.cpg.graph.statements.ContinueStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.DeclarationStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.DefaultStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.DoStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.EmptyStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.ForEachStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.ForStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.IfStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.ReturnStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.Statement;
-import de.fraunhofer.aisec.cpg.graph.statements.SwitchStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.ThrowExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.TryStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.WhileStatement;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.AssignExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.BinaryOperator;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.Block;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.CastExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.ConditionalExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.ConstructExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.Expression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.ExpressionList;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.InitializerListExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.LambdaExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.Literal;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.MemberCallExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.MemberExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.NewArrayExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.NewExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.ProblemExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.Reference;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.ShortCircuitOperator;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.SubscriptExpression;
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.UnaryOperator;
+import de.fraunhofer.aisec.cpg.graph.declarations.EnumConstant;
+import de.fraunhofer.aisec.cpg.graph.declarations.Field;
+import de.fraunhofer.aisec.cpg.graph.declarations.Function;
+import de.fraunhofer.aisec.cpg.graph.declarations.Method;
+import de.fraunhofer.aisec.cpg.graph.declarations.Namespace;
+import de.fraunhofer.aisec.cpg.graph.declarations.Record;
+import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
+import de.fraunhofer.aisec.cpg.graph.expressions.ArrayConstruction;
+import de.fraunhofer.aisec.cpg.graph.expressions.Assert;
+import de.fraunhofer.aisec.cpg.graph.expressions.Assign;
+import de.fraunhofer.aisec.cpg.graph.expressions.BinaryOperator;
+import de.fraunhofer.aisec.cpg.graph.expressions.Block;
+import de.fraunhofer.aisec.cpg.graph.expressions.Break;
+import de.fraunhofer.aisec.cpg.graph.expressions.Case;
+import de.fraunhofer.aisec.cpg.graph.expressions.Cast;
+import de.fraunhofer.aisec.cpg.graph.expressions.CatchClause;
+import de.fraunhofer.aisec.cpg.graph.expressions.Conditional;
+import de.fraunhofer.aisec.cpg.graph.expressions.Construction;
+import de.fraunhofer.aisec.cpg.graph.expressions.Continue;
+import de.fraunhofer.aisec.cpg.graph.expressions.DeclarationStatement;
+import de.fraunhofer.aisec.cpg.graph.expressions.Default;
+import de.fraunhofer.aisec.cpg.graph.expressions.DoWhile;
+import de.fraunhofer.aisec.cpg.graph.expressions.Empty;
+import de.fraunhofer.aisec.cpg.graph.expressions.Expression;
+import de.fraunhofer.aisec.cpg.graph.expressions.ExpressionList;
+import de.fraunhofer.aisec.cpg.graph.expressions.For;
+import de.fraunhofer.aisec.cpg.graph.expressions.ForEach;
+import de.fraunhofer.aisec.cpg.graph.expressions.IfElse;
+import de.fraunhofer.aisec.cpg.graph.expressions.InitializerList;
+import de.fraunhofer.aisec.cpg.graph.expressions.Lambda;
+import de.fraunhofer.aisec.cpg.graph.expressions.Literal;
+import de.fraunhofer.aisec.cpg.graph.expressions.MemberAccess;
+import de.fraunhofer.aisec.cpg.graph.expressions.MemberCall;
+import de.fraunhofer.aisec.cpg.graph.expressions.New;
+import de.fraunhofer.aisec.cpg.graph.expressions.ProblemExpression;
+import de.fraunhofer.aisec.cpg.graph.expressions.Reference;
+import de.fraunhofer.aisec.cpg.graph.expressions.Return;
+import de.fraunhofer.aisec.cpg.graph.expressions.ShortCircuitOperator;
+import de.fraunhofer.aisec.cpg.graph.expressions.Subscription;
+import de.fraunhofer.aisec.cpg.graph.expressions.Switch;
+import de.fraunhofer.aisec.cpg.graph.expressions.Throw;
+import de.fraunhofer.aisec.cpg.graph.expressions.Try;
+import de.fraunhofer.aisec.cpg.graph.expressions.UnaryOperator;
+import de.fraunhofer.aisec.cpg.graph.expressions.While;
 import de.fraunhofer.aisec.cpg.graph.types.FloatingPointType;
 import de.fraunhofer.aisec.cpg.graph.types.FunctionType;
 import de.fraunhofer.aisec.cpg.graph.types.HasType;
@@ -72,18 +82,8 @@ import de.jplag.java_cpg.ai.variables.values.VoidValue;
 import de.jplag.java_cpg.ai.variables.values.arrays.IJavaArray;
 import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 import de.jplag.java_cpg.cpgUtil.DummyNeighbor;
+import de.jplag.java_cpg.cpgUtil.EogNormalizer;
 import de.jplag.java_cpg.cpgUtil.TransformationUtil;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.jetbrains.annotations.TestOnly;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-
-import static de.jplag.java_cpg.ai.variables.VariableStore.ANONYMOUS_THIS_NAME;
 
 /**
  * Abstract Interpretation engine for Java programs. This class is the interface between the CPG Graph and the Abstract
@@ -171,7 +171,7 @@ public class AbstractInterpretation {
         variables.setThisName(relatedClassName);
     }
 
-    protected static IJavaObject createNewObject(@NotNull ConstructExpression ce) {
+    protected static IJavaObject createNewObject(@NotNull Construction ce) {
         IJavaObject newObject;
         String name = ce.getType().getName().toString();
         name = name.split("<")[0]; // remove generics
@@ -218,17 +218,18 @@ public class AbstractInterpretation {
 
     /**
      * Starts the abstract interpretation by running the main method.
-     * @param tud TranslationUnitDeclaration graph node representing the whole program.
+     * @param tud TranslationUnit graph node representing the whole program.
      * @throws CpgErrorException if the number of classes or namespaces is unexpected.
      */
-    public void runMain(@NotNull TranslationUnitDeclaration tud) {
-        RecordDeclaration mainClas;
+    public void runMain(@NotNull TranslationUnit tud) {
+        EogNormalizer.normalize(tud);
+        Record mainClas;
         List<Declaration> declarations = new ArrayList<>();
         List<Declaration> workList = new ArrayList<>(tud.getDeclarations());
         while (!workList.isEmpty()) {
             Declaration decl = workList.removeFirst();
             declarations.add(decl);
-            if (decl instanceof NamespaceDeclaration ns) {
+            if (decl instanceof Namespace ns) {
                 workList.addAll(ns.getDeclarations());
             } else {
                 declarations.add(decl);
@@ -236,21 +237,19 @@ public class AbstractInterpretation {
         }
         declarations.addAll(tud.getDeclarations());
         declarations = declarations.stream().distinct().toList();
-        if (declarations.stream().map(Declaration::getClass).filter(x -> x.equals(NamespaceDeclaration.class)).count() == 1) {
+        if (declarations.stream().map(Declaration::getClass).filter(x -> x.equals(Namespace.class)).count() == 1) {
             // Code in a package
-            mainClas = declarations.stream().filter(NamespaceDeclaration.class::isInstance).map(NamespaceDeclaration.class::cast).findFirst()
-                    .flatMap(ns -> ns.getDeclarations().stream().filter(RecordDeclaration.class::isInstance).map(RecordDeclaration.class::cast)
-                            .filter(rd -> rd.getMethods().stream()
-                                    .anyMatch(m -> m.getName().getLocalName().equals("main") && m.isStatic() && m.hasBody()))
-                            .findFirst())
-                    .orElseThrow(() -> new CpgErrorException("No RecordDeclaration with public static main method found in translation unit"));
-        } else if (declarations.stream().map(Declaration::getClass).anyMatch(x -> x.equals(RecordDeclaration.class))) {
+            mainClas = declarations.stream().filter(Namespace.class::isInstance).map(Namespace.class::cast).findFirst().flatMap(ns -> ns
+                    .getDeclarations().stream().filter(Record.class::isInstance).map(Record.class::cast)
+                    .filter(rd -> rd.getMethods().stream().anyMatch(m -> m.getName().getLocalName().equals("main") && m.isStatic() && m.hasBody()))
+                    .findFirst()).orElseThrow(() -> new CpgErrorException("No Record with public static main method found in translation unit"));
+        } else if (declarations.stream().map(Declaration::getClass).anyMatch(x -> x.equals(Record.class))) {
             // Code without a package
-            List<RecordDeclaration> mainClasses = declarations.stream().filter(RecordDeclaration.class::isInstance).map(RecordDeclaration.class::cast)
+            List<Record> mainClasses = declarations.stream().filter(Record.class::isInstance).map(Record.class::cast)
                     .filter(rd -> rd.getMethods().stream().anyMatch(m -> m.getName().getLocalName().equals("main") && m.isStatic() && m.hasBody()))
                     .toList();
             if (mainClasses.isEmpty()) {
-                throw new CpgErrorException("No RecordDeclaration with public static main method found in translation unit");
+                throw new CpgErrorException("No Record with public static main method found in translation unit");
             } else if (mainClasses.size() > 1) {
                 throw new CpgErrorException("Multiple RecordDeclarations with public static main method found in translation unit");
             }
@@ -263,10 +262,10 @@ public class AbstractInterpretation {
                 mainClas.getName().toString());
         JavaObject mainClassVar = new JavaObject(objectType);
         setupClass(mainClas, mainClassVar);
-        assert mainClas.getMethods().stream().map(MethodDeclaration::getName).filter(x -> x.getLocalName().equals("main"))
+        assert mainClas.getMethods().stream().map(Method::getName).filter(x -> x.getLocalName().equals("main"))
                 .count() == 1 : "Unexpected number of main methods in class " + mainClas.getName() + ": "
                         + mainClas.getMethods().stream().filter(m -> m.getName().getLocalName().equals("main")).count();
-        for (MethodDeclaration md : mainClas.getMethods()) {
+        for (Method md : mainClas.getMethods()) {
             if (md.getName().getLocalName().equals("main")) {
                 visitedLinesRecorder.recordFirstLineVisited(md);
                 // Run main method
@@ -284,12 +283,12 @@ public class AbstractInterpretation {
 
     /**
      * Sets up the abstract interpretation for the given class and runs its constructor.
-     * @param rd RecordDeclaration node representing the class.
+     * @param rd Record node representing the class.
      * @param objectInstance the object instance that should represent the class.
      * @param constructorArgs the arguments for the constructor.
      */
-    private void runClass(@NotNull RecordDeclaration rd, @NotNull IJavaObject objectInstance, List<IValue> constructorArgs,
-            @Nullable ConstructorDeclaration constructor) {
+    private void runClass(@NotNull Record rd, @NotNull IJavaObject objectInstance, List<IValue> constructorArgs, @Nullable Constructor constructor) {
+        EogNormalizer.normalize(rd);
         setupClass(rd, objectInstance);
         visitedLinesRecorder.recordFirstLineVisited(constructor);
         for (Type type : rd.getImplementedInterfaces()) {
@@ -301,7 +300,7 @@ public class AbstractInterpretation {
         }
         this.inConstructor = true;
         if (constructor.getBody() == null && constructor.getRecordDeclaration() != null) {     // cpg has lost the method body -> try to restore
-            constructor = (ConstructorDeclaration) restoreFunctionDeclaration(constructor.getRecordDeclaration(), constructor,
+            constructor = (Constructor) restoreFunctionDeclaration(constructor.getRecordDeclaration(), constructor,
                     new ArrayList<>(constructor.getRecordDeclaration().getConstructors()));
         }
         List<Node> eog = constructor.getNextEOG();
@@ -351,16 +350,16 @@ public class AbstractInterpretation {
 
     /**
      * Sets up the abstract interpretation for the given class. Adds fields and methods to the object instance.
-     * @param rd RecordDeclaration node representing the class.
+     * @param rd Record node representing the class.
      * @param objectInstance the object instance that should represent the class.
      */
-    private void setupClass(@NotNull RecordDeclaration rd, @NotNull IJavaObject objectInstance) {
+    private void setupClass(@NotNull Record rd, @NotNull IJavaObject objectInstance) {
         setupObject(objectInstance, rd.getName().toString());
         visitedLinesRecorder.recordFirstLineVisited(rd);
         setupFieldDeclarations(rd, objectInstance);
-        RecordDeclaration currentClass = rd;
+        Record currentClass = rd;
         while (true) {
-            Set<RecordDeclaration> superClass = currentClass.getSuperTypeDeclarations();
+            Set<Record> superClass = currentClass.getSuperTypeDeclarations();
             List<Type> superClassTypes = currentClass.getSuperClasses();
             superClass = superClass.stream()    // necessary to filter out interfaces
                     .filter(x -> superClassTypes.stream().anyMatch(t -> x.toType().equals(t))).collect(java.util.stream.Collectors.toSet());
@@ -368,7 +367,7 @@ public class AbstractInterpretation {
                 break;
             }
             assert superClass.size() == 1 : superClass.size() + " inheritance is not supported in Java.";
-            RecordDeclaration superRd = superClass.stream().findFirst().orElseThrow();
+            Record superRd = superClass.stream().findFirst().orElseThrow();
             for (Type type : superRd.getImplementedInterfaces()) {
                 visitedLinesRecorder.recordFirstLineVisited(((ObjectType) type).getRecordDeclaration());
             }
@@ -377,8 +376,8 @@ public class AbstractInterpretation {
         }
     }
 
-    private void setupFieldDeclarations(@NotNull RecordDeclaration rd, @NotNull IJavaObject objectInstance) {
-        for (FieldDeclaration fd : rd.getFields()) {
+    private void setupFieldDeclarations(@NotNull Record rd, @NotNull IJavaObject objectInstance) {
+        for (Field fd : rd.getFields()) {
             visitedLinesRecorder.recordLinesVisited(fd);
             Type type = fd.getType();
             Name name = fd.getName();
@@ -401,8 +400,8 @@ public class AbstractInterpretation {
                     assert value != null;
                     objectInstance.setField(new Variable(new VariableName(name.toString()), value));
                 } else {
-                    if (fd.getInitializer() instanceof NewExpression newExpr        // filter out recursive constructor calls
-                            && newExpr.getInitializer() instanceof ConstructExpression ce && ce.getConstructor() != null
+                    if (fd.getInitializer() instanceof New newExpr        // filter out recursive constructor calls
+                            && newExpr.getInitializer() instanceof Construction ce && ce.getConstructor() != null
                             && ce.getConstructor().getRecordDeclaration() != null && ce.getConstructor().getRecordDeclaration().equals(rd)) {
                         objectInstance.setField(new Variable(new VariableName(name.toString()), new VoidValue()));
                     } else {
@@ -423,7 +422,7 @@ public class AbstractInterpretation {
      */
     @Nullable
     private IValue graphWalker(@NotNull Node node) {
-        if (node instanceof FieldDeclaration || node instanceof RecordDeclaration) {
+        if (node instanceof Field || node instanceof Record) {
             IValue value = valueStack.getLast();
             valueStack.removeLast();
             nodeStack.removeLast();
@@ -435,7 +434,7 @@ public class AbstractInterpretation {
         visitedNodesCounter++;
         System.out.println(visitedNodesCounter + " " + node);
         switch (node) {
-            case VariableDeclaration vd -> {
+            case de.fraunhofer.aisec.cpg.graph.declarations.Variable vd -> {
                 nodeStack.add(vd);
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
@@ -451,7 +450,7 @@ public class AbstractInterpretation {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case MemberExpression me -> {
+            case MemberAccess me -> {
                 walkMemberExpression(me);
                 if (nextEOG.isEmpty()) {    // when used as a field initializer
                     IValue value = valueStack.getLast();
@@ -465,8 +464,8 @@ public class AbstractInterpretation {
                 walkReference(ref);
                 nextNode = nextEOG.getFirst();
             }
-            case SubscriptExpression se -> nextNode = walkSubscriptExpression(se);
-            case MemberCallExpression mce -> {  // adds its value to the value stack
+            case Subscription se -> nextNode = walkSubscriptExpression(se);
+            case MemberCall mce -> {  // adds its value to the value stack
                 walkMemberCallExpression(mce);
                 if (nextEOG.isEmpty()) {    // when used as a field initializer
                     IValue value = valueStack.getLast();
@@ -484,7 +483,7 @@ public class AbstractInterpretation {
                 walkDeclarationStatement(ds);
                 nextNode = nextEOG.getFirst();
             }
-            case AssignExpression ae -> nextNode = walkAssignExpression(ae);
+            case Assign ae -> nextNode = walkAssignExpression(ae);
             case ShortCircuitOperator scop -> nextNode = walkShortCircuitOperator(scop);
             case BinaryOperator bop -> {
                 walkBinaryOperator(bop);
@@ -493,23 +492,25 @@ public class AbstractInterpretation {
                     valueStack.removeLast();
                     return value;
                 }
-                assert nextEOG.size() == 1 || (nextEOG.size() == 2 && nextEOG.getLast() instanceof ShortCircuitOperator);
+                assert nextEOG.size() == 1
+                        || (nextEOG.size() == 2 && nextEOG.getLast() instanceof ShortCircuitOperator) : "Unexpected successors of binary operator "
+                                + bop.getCode() + ": " + nextEOG;
                 nextNode = nextEOG.getFirst();
             }
             case UnaryOperator uop -> nextNode = walkUnaryOperator(uop);
-            case IfStatement ifStmt -> {
+            case IfElse ifStmt -> {
                 nextNode = walkIfStatement(ifStmt);
                 if (nextNode == null) {
                     return null;
                 }
             }
-            case SwitchStatement sw -> {
+            case Switch sw -> {
                 nextNode = walkSwitchStatement(sw);
                 if (nextNode == null) {
                     return new VoidValue(); // ToDo: function return (CropArea:31)
                 }
             }
-            case CaseStatement _ -> {
+            case Case _ -> {
                 IValue caseValue = valueStack.getLast();
                 IValue switchValue = valueStack.getLast();
                 if (!Objects.equals(caseValue, switchValue)) {
@@ -518,14 +519,14 @@ public class AbstractInterpretation {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case DefaultStatement _ -> {
+            case Default _ -> {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
             case Block b -> {
                 // assert block is exited
                 if (nextEOG.size() == 1) {          // end of if
-                    if (nextEOG.getFirst() instanceof TryStatement) {
+                    if (nextEOG.getFirst() instanceof Try) {
                         nextNode = nextEOG.getFirst();
                         break;
                     }
@@ -539,11 +540,11 @@ public class AbstractInterpretation {
                     return null;
                 }
             }
-            case ReturnStatement rs -> {
+            case Return rs -> {
                 return walkReturnStatement(rs);
             }
-            case ConstructExpression ce -> nextNode = walkConstructExpression(ce);
-            case NewExpression ne -> {
+            case Construction ce -> nextNode = walkConstructExpression(ce);
+            case New ne -> {
                 walkNewExpression(ne);
                 if (nextEOG.isEmpty() || nextEOG.getFirst() instanceof DummyNeighbor) {    // when used as a field initializer
                     IValue value = valueStack.getLast();
@@ -553,25 +554,25 @@ public class AbstractInterpretation {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case WhileStatement ws -> {
+            case While ws -> {
                 nextNode = walkWhileStatement(ws);
                 if (nextNode == null) {
                     return null;
                 }
             }
-            case ForStatement ws -> {
+            case For ws -> {
                 nextNode = walkForStatement(ws);
                 if (nextNode == null) {
                     return null;
                 }
             }
-            case ForEachStatement fes -> {
+            case ForEach fes -> {
                 nextNode = walkForEachStatement(fes);
                 if (nextNode == null) {
                     return null;
                 }
             }
-            case InitializerListExpression ile -> {
+            case InitializerList ile -> {
                 IJavaArray list = walkInitializerListExpression(ile);
                 if (nextEOG.isEmpty()) {    // when used as a field initializer
                     return list;
@@ -581,9 +582,9 @@ public class AbstractInterpretation {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case NewArrayExpression nae -> {
+            case ArrayConstruction nae -> {
                 walkNewArrayExpression(nae);
-                if (nextEOG.isEmpty() || nextEOG.getFirst() instanceof RecordDeclaration) {    // when used as a field initializer
+                if (nextEOG.isEmpty() || nextEOG.getFirst() instanceof Record) {    // when used as a field initializer
                     IValue value = valueStack.getLast();
                     valueStack.removeLast();
                     return value;
@@ -592,7 +593,7 @@ public class AbstractInterpretation {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case ConditionalExpression _ -> {
+            case Conditional _ -> {
                 assert nextEOG.size() == 2;
                 if (valueStack.getLast() instanceof VoidValue) {
                     valueStack.removeLast();
@@ -603,28 +604,28 @@ public class AbstractInterpretation {
                 nodeStack.removeLast();
                 // paths have no block statements at the end
                 // ToDo
-                throw new JavaLanguageFeatureNotSupportedException("ConditionalExpression not supported yet");
+                throw new JavaLanguageFeatureNotSupportedException("Conditional not supported yet");
             }
             case CatchClause _ -> {
                 // nothing for now
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case TryStatement _ -> {
+            case Try _ -> {
                 // ignore for now
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case ThrowExpression te -> nextNode = walkThrowExpression(te);
-            case LambdaExpression le -> {
-                FunctionDeclaration lambda = le.getFunction();
+            case Throw te -> nextNode = walkThrowExpression(te);
+            case Lambda le -> {
+                Function lambda = le.getFunction();
                 // ToDo
                 valueStack.add(Value.valueFactory(new de.jplag.java_cpg.ai.variables.Type(de.jplag.java_cpg.ai.variables.Type.TypeEnum.FUNCTION)));
                 nodeStack.add(le);
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case EmptyStatement es -> {
+            case Empty es -> {
                 // occurs, for example, when the while loop body is empty or when ";" is only statement in a line -> we should not
                 // return then
                 assert nextEOG.size() == 1;
@@ -639,39 +640,42 @@ public class AbstractInterpretation {
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case CastExpression _ -> {
+            case Cast _ -> {
                 // ignore casts for now as java types are not tracked precisely yet
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case AssertStatement _ -> {
+            case Assert _ -> {
                 // ignore for now, is technically dead code
                 assert nextEOG.size() == 1;
                 nextNode = nextEOG.getFirst();
             }
-            case ContinueStatement _ -> throw new JavaLanguageFeatureNotSupportedException("ContinueStatement not supported yet");
-            case BreakStatement _ -> {
+            case Continue _ -> throw new JavaLanguageFeatureNotSupportedException("Continue not supported yet");
+            case Break _ -> {
                 if (methodAnalysisMode) {
                     assert nextEOG.size() == 1;
                     nodeStack.add(nextEOG.getFirst());
                     return null;
                 }
-                throw new JavaLanguageFeatureNotSupportedException("BreakStatement not supported yet");
+                throw new JavaLanguageFeatureNotSupportedException("Break not supported yet");
             }
-            case DoStatement _ -> throw new JavaLanguageFeatureNotSupportedException("DoStatement not supported yet");
+            case DoWhile _ -> throw new JavaLanguageFeatureNotSupportedException("DoWhile not supported yet");
             default -> throw new IllegalStateException("Unexpected value: " + node);
         }
         assert nextNode != null;
         return graphWalker(nextNode);
     }
 
-    private void walkMemberExpression(@NotNull MemberExpression me) {
+    private void walkMemberExpression(@NotNull MemberAccess me) {
         de.jplag.java_cpg.ai.variables.Type expectedCpgType = de.jplag.java_cpg.ai.variables.Type.fromCpgType(me.getType());
         if (me.getAssignedTypes().size() != 1) {        // sometimes cpg does not set the type right (mostly with arraylists defined in class)
             expectedCpgType = new de.jplag.java_cpg.ai.variables.Type(de.jplag.java_cpg.ai.variables.Type.TypeEnum.UNKNOWN);
         }
-        boolean fieldLike = me.getRefersTo() instanceof FieldDeclaration || me.getRefersTo() instanceof EnumConstantDeclaration
-                || me.getRefersTo() == null;    // CPG >= 10 may leave field/static references unresolved
+        boolean fieldLike = me.getRefersTo() instanceof Field || me.getRefersTo() instanceof EnumConstant || me.getRefersTo() == null;    // CPG >= 10
+                                                                                                                                          // may leave
+                                                                                                                                          // field/static
+                                                                                                                                          // references
+                                                                                                                                          // unresolved
         if (fieldLike) {
             if (valueStack.getLast() instanceof IJavaObject javaObject) {
                 nodeStack.removeLast();
@@ -697,7 +701,7 @@ public class AbstractInterpretation {
                         .valueFactory(new de.jplag.java_cpg.ai.variables.Type(de.jplag.java_cpg.ai.variables.Type.TypeEnum.OBJECT)));
                 valueStack.add(result);
             }
-        } else if (me.getRefersTo() instanceof MethodDeclaration) {
+        } else if (me.getRefersTo() instanceof Method) {
             nodeStack.removeLast();
             nodeStack.add(me);
         } else {
@@ -719,7 +723,7 @@ public class AbstractInterpretation {
         de.jplag.java_cpg.ai.variables.Type expectedType = de.jplag.java_cpg.ai.variables.Type.fromCpgType(ref.getType());
         if (ref.getName().getLocalName().equals("this")) {
             valueStack.add(this.object);
-        } else if (ref.getRefersTo() instanceof FieldDeclaration fieldDeclaration && fieldDeclaration.getName().toString().equals("Comparator")) {
+        } else if (ref.getRefersTo() instanceof Field fieldDeclaration && fieldDeclaration.getName().toString().equals("Comparator")) {
             throw new JavaLanguageFeatureNotSupportedException("Comparators are not supported yet.");
         } else {
             Variable variable = variables.getVariable(new VariableName(ref.getName().toString()));
@@ -743,10 +747,10 @@ public class AbstractInterpretation {
         assert ref.getNextEOG().size() == 1 || (ref.getNextEOG().size() == 2 && ref.getNextEOG().getLast() instanceof ShortCircuitOperator);
     }
 
-    private Node walkSubscriptExpression(@NotNull SubscriptExpression se) { // adds its value to the value stack
+    private Node walkSubscriptExpression(@NotNull Subscription se) { // adds its value to the value stack
         assert nodeStack.getLast() instanceof Literal || nodeStack.getLast() instanceof Reference || nodeStack.getLast() instanceof BinaryOperator
-                || nodeStack.getLast() instanceof MemberCallExpression || nodeStack.getLast() instanceof UnaryOperator
-                || nodeStack.getLast() instanceof SubscriptExpression;
+                || nodeStack.getLast() instanceof MemberCall || nodeStack.getLast() instanceof UnaryOperator
+                || nodeStack.getLast() instanceof Subscription;
         assert !valueStack.isEmpty();
         if ((valueStack.getLast() instanceof VoidValue)) {
             valueStack.removeLast();
@@ -774,11 +778,11 @@ public class AbstractInterpretation {
         return se.getNextEOG().getFirst();
     }
 
-    private void walkMemberCallExpression(@NotNull MemberCallExpression mce) { // adds its value to the value stack
+    private void walkMemberCallExpression(@NotNull MemberCall mce) { // adds its value to the value stack
         IValue result;
         de.jplag.java_cpg.ai.variables.Type expectedType = de.jplag.java_cpg.ai.variables.Type.fromCpgType(mce.getType());
         if (mce.getArguments().isEmpty()) {     // no arguments
-            MemberExpression me = (MemberExpression) nodeStack.getLast();
+            MemberAccess me = (MemberAccess) nodeStack.getLast();
             Name memberName = me.getName();
             if (valueStack.getLast() instanceof VoidValue || valueStack.getLast() instanceof NullValue) {
                 // null value can happen: "if (opts.name == null || opts.name.isBlank())" where we dont strictly follow evaluation
@@ -803,7 +807,7 @@ public class AbstractInterpretation {
                         javaObject.setAbstractInterpretation(
                                 new AbstractInterpretation(visitedLinesRecorder, removeDeadCode, recordingChanges, ANONYMOUS_THIS_NAME));
                     }
-                    result = javaObject.callMethod(memberName.getLocalName(), null, (MethodDeclaration) mce.getInvokes().getLast(), expectedType);
+                    result = javaObject.callMethod(memberName.getLocalName(), null, (Method) mce.getInvokes().getLast(), expectedType);
                 }
             }
         } else {
@@ -817,7 +821,7 @@ public class AbstractInterpretation {
                 valueStack.removeLast();
             }
             Collections.reverse(argumentList);
-            while (!(nodeStack.getLast() instanceof MemberExpression me)) {
+            while (!(nodeStack.getLast() instanceof MemberAccess me)) {
                 // necessary for calls like g.inserirLigacao(v1,almax>=lmin && acmax>=cmin && ahmax>=hmin,v2);
                 // where the arguments contain operations
                 nodeStack.removeLast();
@@ -829,7 +833,7 @@ public class AbstractInterpretation {
                 IValue voidBase = valueStack.getLast();
                 valueStack.removeLast();
                 if (voidBase.getParentObject() instanceof IJavaObject specialBase) {
-                    // recover Integer/Math/System/... when the MemberExpression couldn't resolve refersTo
+                    // recover Integer/Math/System/... when the MemberAccess couldn't resolve refersTo
                     valueStack.add(specialBase);
                 } else {
                     de.jplag.java_cpg.ai.variables.Type objectType = new de.jplag.java_cpg.ai.variables.Type(
@@ -853,7 +857,7 @@ public class AbstractInterpretation {
                             new AbstractInterpretation(visitedLinesRecorder, removeDeadCode, recordingChanges, ANONYMOUS_THIS_NAME));
                 }
                 result = javaObject.callMethod(memberName.getLocalName(), argumentList,
-                        (!mce.getInvokes().isEmpty()) ? (MethodDeclaration) mce.getInvokes().getLast() : null, expectedType);
+                        (!mce.getInvokes().isEmpty()) ? (Method) mce.getInvokes().getLast() : null, expectedType);
             }
         }
         valueStack.removeLast();    // remove object reference
@@ -868,10 +872,11 @@ public class AbstractInterpretation {
     private void walkDeclarationStatement(@NotNull DeclarationStatement ds) {
         for (int i = ds.getDeclarations().size() - 1; i >= 0; i--) {
             de.jplag.java_cpg.ai.variables.Type expectedType = de.jplag.java_cpg.ai.variables.Type
-                    .fromCpgType(((VariableDeclaration) ds.getDeclarations().get(i)).getType());
-            if (((VariableDeclaration) ds.getDeclarations().get(i)).getInitializer() == null) {
+                    .fromCpgType(((de.fraunhofer.aisec.cpg.graph.declarations.Variable) ds.getDeclarations().get(i)).getType());
+            if (((de.fraunhofer.aisec.cpg.graph.declarations.Variable) ds.getDeclarations().get(i)).getInitializer() == null) {
                 Variable newVar = new Variable(new VariableName((ds.getDeclarations().get(i)).getName().toString()),
-                        de.jplag.java_cpg.ai.variables.Type.fromCpgType(((VariableDeclaration) ds.getDeclarations().get(i)).getType()));
+                        de.jplag.java_cpg.ai.variables.Type
+                                .fromCpgType(((de.fraunhofer.aisec.cpg.graph.declarations.Variable) ds.getDeclarations().get(i)).getType()));
                 newVar.setInitialValue();
                 variables.addVariable(newVar);
                 nodeStack.removeLast();
@@ -893,7 +898,7 @@ public class AbstractInterpretation {
                 nodeStack.removeLast();
                 nodeStack.removeLast();
                 valueStack.removeLast();
-                if (ds.getNextEOG().getFirst() instanceof ForEachStatement) {
+                if (ds.getNextEOG().getFirst() instanceof ForEach) {
                     valueStack.add(variable.getValue());
                 }
             }
@@ -901,13 +906,13 @@ public class AbstractInterpretation {
         assert ds.getNextEOG().size() == 1;
     }
 
-    private Node walkAssignExpression(@NotNull AssignExpression ae) {
+    private Node walkAssignExpression(@NotNull Assign ae) {
         if (!ae.getRhs().isEmpty() && ae.getRhs().getFirst() instanceof ProblemExpression) {
             // cpg does not properly translate x = switch() {...}
             throw new CpgErrorException("CPG error: switch expression is not properly translated, cannot analyze assignment expression");
         }
         assert !valueStack.isEmpty();
-        if (ae.getLhs().getFirst() instanceof SubscriptExpression) {
+        if (ae.getLhs().getFirst() instanceof Subscription) {
             assert ae.getLhs().size() == 1;
             IValue newValue = valueStack.getLast();
             valueStack.removeLast();
@@ -916,7 +921,7 @@ public class AbstractInterpretation {
             oldValue.getArrayPosition().component1().arrayAssign(oldValue.getArrayPosition().component2(), newValue);
         } else {
             Variable variable = variables.getVariable((nodeStack.get(nodeStack.size() - 2)).getName().toString());
-            if (variable == null || nodeStack.get(nodeStack.size() - 2) instanceof MemberExpression) { // class access
+            if (variable == null || nodeStack.get(nodeStack.size() - 2) instanceof MemberAccess) { // class access
                 IJavaObject classVal;
                 if (nodeStack.get(nodeStack.size() - 2).getName().getParent() == null) {    // this class
                     classVal = variables.getThisObject();
@@ -972,7 +977,7 @@ public class AbstractInterpretation {
         BooleanValue value2 = (BooleanValue) valueStack.getLast();
         valueStack.removeLast();
         valueStack.removeLast();
-        if (scop.getNextEOG().size() == 1 && scop.getNextEOG().getFirst() instanceof AssignExpression) {
+        if (scop.getNextEOG().size() == 1 && scop.getNextEOG().getFirst() instanceof Assign) {
             nodeStack.removeLast();
             nodeStack.removeLast();
         }
@@ -1011,24 +1016,26 @@ public class AbstractInterpretation {
         valueStack.removeLast();
         valueStack.add(result);
         if (uop.getNextEOG().isEmpty()) {      // when throw is the last statement in a block
-            ReturnStatement nextNode = new ReturnStatement();
+            Return nextNode = new Return();
             nextNode.setReturnValue(new Expression() {
             });
             return nextNode;
         } else {
-            assert uop.getNextEOG().size() == 1 || (uop.getNextEOG().size() == 2 && uop.getNextEOG().getLast() instanceof ShortCircuitOperator);
+            assert uop.getNextEOG().size() == 1 || (uop.getNextEOG().size() == 2
+                    && uop.getNextEOG().getLast() instanceof ShortCircuitOperator) : "Unexpected successors of unary operator " + uop.getCode() + ": "
+                            + uop.getNextEOG();
             return uop.getNextEOG().getFirst();
         }
     }
 
-    private Node walkThrowExpression(@NotNull ThrowExpression te) {
-        // The exception's value (e.g. from a NewExpression) is on the stack; discard it.
+    private Node walkThrowExpression(@NotNull Throw te) {
+        // The exception's value (e.g. from a New) is on the stack; discard it.
         if (te.getException() != null && !valueStack.isEmpty()) {
             valueStack.removeLast();
         }
         nodeStack.add(te);
         if (te.getNextEOG().isEmpty()) {    // throw at end of method
-            ReturnStatement nextNode = new ReturnStatement();
+            Return nextNode = new Return();
             nextNode.setReturnValue(new Expression() {
             });
             return nextNode;
@@ -1038,7 +1045,7 @@ public class AbstractInterpretation {
     }
 
     @Nullable
-    private Node walkIfStatement(@NotNull IfStatement ifStmt) {
+    private Node walkIfStatement(@NotNull IfElse ifStmt) {
         Node nextNode;
         List<Node> nextEOG = ifStmt.getNextEOG();
         boolean elsePresent = ifStmt.getElseStatement() != null;
@@ -1092,7 +1099,7 @@ public class AbstractInterpretation {
                         Block containingBlock = (Block) ifStmt.getScope().getAstNode(); // ToDo: can be other ifStatement and not block
                         // (BoardGame/human/subm304)
                         assert containingBlock != null;
-                        List<Statement> statements = containingBlock.getStatements();
+                        List<Expression> statements = containingBlock.getStatements();
                         statements.remove(ifStmt);
                         containingBlock.setStatements(statements);
                     }
@@ -1133,7 +1140,7 @@ public class AbstractInterpretation {
         }
         // else statement
         if (runElseBranch) {
-            if (ifStmt.getElseStatement() instanceof IfStatement) {  // this loop is a loop with if else
+            if (ifStmt.getElseStatement() instanceof IfElse) {  // this loop is a loop with if else
                 ifElseCounter++;
             }
             boolean restoreBlock = false;
@@ -1181,19 +1188,19 @@ public class AbstractInterpretation {
         }
         if ((elsePresent || condition.getInformation())
                 && (returnStorage.size() >= 2 || (!returnStorage.isEmpty() && (runThenBranch != runElseBranch) && condition.getInformation()))) {
-            if (ifStmt.getElseStatement() instanceof IfStatement) { // problem: if else branch is if else
+            if (ifStmt.getElseStatement() instanceof IfElse) { // problem: if else branch is if else
                 return nextNode;
             }
             // return in every branch
             valueStack.add(returnStorage.getLast());
-            nextNode = new ReturnStatement();
-            ((ReturnStatement) nextNode).setReturnValue(new Expression() {
+            nextNode = new Return();
+            ((Return) nextNode).setReturnValue(new Expression() {
             });
         }
         return nextNode;
     }
 
-    private IValue walkReturnStatement(@NotNull ReturnStatement rs) {
+    private IValue walkReturnStatement(@NotNull Return rs) {
         IValue result;
         if (rs.getReturnValues().isEmpty() || valueStack.isEmpty()) {
             result = new VoidValue();
@@ -1220,10 +1227,10 @@ public class AbstractInterpretation {
     }
 
     @NotNull
-    private Node walkConstructExpression(@NotNull ConstructExpression ce) {
-        // inside Constructors, no NewExpression nodes come after ConstructExpression nodes
-        if (inConstructor && !(ce.getNextEOG().getFirst() instanceof NewExpression)) {
-            ConstructorDeclaration constructor = ce.getConstructor();
+    private Node walkConstructExpression(@NotNull Construction ce) {
+        // inside Constructors, no New nodes come after Construction nodes
+        if (inConstructor && !(ce.getNextEOG().getFirst() instanceof New)) {
+            Constructor constructor = ce.getConstructor();
             if (constructor == null) {
                 if (ce.getName().toString().equals("java.lang.Exception") || ce.getName().toString().equals("java.lang.RuntimeException")
                         || ce.getName().toString().equals("java.lang.Throwable")
@@ -1232,7 +1239,7 @@ public class AbstractInterpretation {
                     assert ce.getNextEOG().size() == 1;
                     return ce.getNextEOG().getFirst();
                 }
-                throw new CpgErrorException("Constructor not present in ConstructExpression");
+                throw new CpgErrorException("Constructor not present in Construction");
             }
             List<Node> eog = constructor.getNextEOG();
             if (!(eog.isEmpty())) { // Constructor has a body
@@ -1258,7 +1265,7 @@ public class AbstractInterpretation {
         return ce.getNextEOG().getFirst();
     }
 
-    private Node walkSwitchStatement(@NotNull SwitchStatement sw) { // ToDo delete dead Code in switch
+    private Node walkSwitchStatement(@NotNull Switch sw) { // ToDo delete dead Code in switch
         Node nextNode;
         assert !valueStack.isEmpty();
         VariableStore originalVariables = new VariableStore(variables);
@@ -1287,11 +1294,11 @@ public class AbstractInterpretation {
         return nextNode;
     }
 
-    private void walkNewExpression(@NotNull NewExpression ne) {
-        ConstructExpression ce = (ConstructExpression) nodeStack.getLast();
-        RecordDeclaration classNode = (RecordDeclaration) ce.getInstantiates();
+    private void walkNewExpression(@NotNull New ne) {
+        Construction ce = (Construction) nodeStack.getLast();
+        Record classNode = (Record) ce.getInstantiates();
         List<IValue> arguments = new ArrayList<>();
-        nodeStack.removeLast();     // remove ConstructExpression
+        nodeStack.removeLast();     // remove Construction
         if (!ce.getArguments().isEmpty()) {
             if (ce.getArguments().stream().anyMatch(ProblemExpression.class::isInstance)) {
                 throw new CpgErrorException("ProblemExpression found in constructor arguments");
@@ -1324,7 +1331,7 @@ public class AbstractInterpretation {
     }
 
     @Nullable
-    private Node walkWhileStatement(@NotNull WhileStatement ws) {
+    private Node walkWhileStatement(@NotNull While ws) {
         Node nextNode;
         List<Node> nextEOG = ws.getNextEOG();
         assert nextEOG.size() == 2;
@@ -1397,7 +1404,7 @@ public class AbstractInterpretation {
                 assert ws.getScope() != null;
                 Block containingBlock = (Block) ws.getScope().getAstNode();
                 assert containingBlock != null;
-                List<Statement> statements = containingBlock.getStatements();
+                List<Expression> statements = containingBlock.getStatements();
                 statements.remove(ws);
                 containingBlock.setStatements(statements);
             }
@@ -1410,7 +1417,7 @@ public class AbstractInterpretation {
     }
 
     @Nullable
-    private Node walkForStatement(@NotNull ForStatement ws) {
+    private Node walkForStatement(@NotNull For ws) {
         Node nextNode;
         List<Node> nextEOG = ws.getNextEOG();
         assert nextEOG.size() == 2;
@@ -1466,7 +1473,7 @@ public class AbstractInterpretation {
                     Variable iterVar;
                     if (ws.getIterationStatement() instanceof UnaryOperator unaryOperator) {
                         iterVar = variables.getVariable(new VariableName(unaryOperator.getInput().getName().toString()));
-                    } else if (ws.getIterationStatement() instanceof AssignExpression assignExpression) {
+                    } else if (ws.getIterationStatement() instanceof Assign assignExpression) {
                         assert assignExpression.getLhs().size() == 1;
                         iterVar = variables.getVariable(new VariableName(assignExpression.getLhs().getFirst().getName().toString()));
                     } else if (ws.getIterationStatement() instanceof ExpressionList) {
@@ -1494,7 +1501,7 @@ public class AbstractInterpretation {
                     Variable iterVar;
                     if (ws.getIterationStatement() instanceof UnaryOperator unaryOperator) {
                         iterVar = variables.getVariable(new VariableName(unaryOperator.getInput().getName().toString()));
-                    } else if (ws.getIterationStatement() instanceof AssignExpression assignExpression) {
+                    } else if (ws.getIterationStatement() instanceof Assign assignExpression) {
                         assert assignExpression.getLhs().size() == 1;
                         iterVar = variables.getVariable(new VariableName(assignExpression.getLhs().getFirst().getName().toString()));
                     } else {
@@ -1513,7 +1520,7 @@ public class AbstractInterpretation {
                 assert ws.getScope() != null;
                 Block containingBlock = (Block) ws.getScope().getAstNode();
                 assert containingBlock != null;
-                List<Statement> statements = containingBlock.getStatements();
+                List<Expression> statements = containingBlock.getStatements();
                 statements.remove(ws);
                 containingBlock.setStatements(statements);
             }
@@ -1526,7 +1533,7 @@ public class AbstractInterpretation {
     }
 
     @Nullable
-    private Node walkForEachStatement(@NotNull ForEachStatement fes) {
+    private Node walkForEachStatement(@NotNull ForEach fes) {
         Node nextNode;
         List<Node> nextEOG = fes.getNextEOG();
         assert nextEOG.size() == 2;
@@ -1553,7 +1560,7 @@ public class AbstractInterpretation {
         // ToDo: set right variable value
         valueStack.removeLast();
         assert fes.getVariable() != null;
-        String varName = (fes.getVariable().getDeclarations().getFirst()).getName().toString();
+        String varName = fes.getVariable().getName().toString();
         Variable variable1 = new Variable(new VariableName(varName), collection.arrayAccess((INumberValue) Value.valueFactory(0)));
         variables.addVariable(variable1);
         if (collection.accessField("length",
@@ -1567,7 +1574,7 @@ public class AbstractInterpretation {
                     assert fes.getScope() != null;
                     Block containingBlock = (Block) fes.getScope().getAstNode();
                     assert containingBlock != null;
-                    List<Statement> statements = containingBlock.getStatements();
+                    List<Expression> statements = containingBlock.getStatements();
                     statements.remove(fes);
                     containingBlock.setStatements(statements);
                 }
@@ -1626,7 +1633,7 @@ public class AbstractInterpretation {
     }
 
     @NotNull
-    private IJavaArray walkInitializerListExpression(@NotNull InitializerListExpression ile) {
+    private IJavaArray walkInitializerListExpression(@NotNull InitializerList ile) {
         IJavaArray list;
         if (ile.getInitializers().stream().anyMatch(ProblemExpression.class::isInstance)) { // catch cpg issues
             list = Value.getNewArayValue();
@@ -1644,7 +1651,7 @@ public class AbstractInterpretation {
         return list;
     }
 
-    private void walkNewArrayExpression(@NotNull NewArrayExpression nae) {
+    private void walkNewArrayExpression(@NotNull ArrayConstruction nae) {
         // either dimension or initializer is present
         if (!nae.getDimensions().isEmpty()) {
             List<INumberValue> dimensions = new ArrayList<>();
@@ -1688,10 +1695,10 @@ public class AbstractInterpretation {
             }
             valueStack.add(newArray);
         } else if (nae.getInitializer() != null) {
-            if (nae.getPrevEOG().getFirst() instanceof InitializerListExpression) {
+            if (nae.getPrevEOG().getFirst() instanceof InitializerList) {
                 // initializer has already been processed
                 assert valueStack.getLast() instanceof IJavaArray;
-                assert nodeStack.getLast() instanceof InitializerListExpression;
+                assert nodeStack.getLast() instanceof InitializerList;
             } else {
                 throw new IllegalStateException("Unexpected value: " + nae);
             }
@@ -1706,12 +1713,11 @@ public class AbstractInterpretation {
         return variables;
     }
 
-    private @NotNull FunctionDeclaration restoreFunctionDeclaration(RecordDeclaration recordDeclaration, FunctionDeclaration original,
-            List<FunctionDeclaration> candidates) {
+    private @NotNull Function restoreFunctionDeclaration(Record recordDeclaration, Function original, List<Function> candidates) {
         try {
             assert recordDeclaration != null;
             // match on name and arguments
-            for (FunctionDeclaration candidate : candidates) {
+            for (Function candidate : candidates) {
                 if (candidate.getName().getLocalName().equals(original.getName().getLocalName())
                         && candidate.getParameters().size() == original.getParameters().size()) {
                     boolean parametersMatch = true;
@@ -1755,16 +1761,17 @@ public class AbstractInterpretation {
      * of this method.
      * @return null if the method is not known.
      */
-    public IValue runMethod(@NotNull String name, List<IValue> paramVars, @Nullable MethodDeclaration method,
+    public IValue runMethod(@NotNull String name, List<IValue> paramVars, @Nullable Method method,
             @NotNull de.jplag.java_cpg.ai.variables.Type expectedType) {
         if (method == null) {
             return Value.valueFactory(expectedType);
         }
         if (method.getBody() == null) {     // cpg has lost the method body -> try to restore
             assert method.getRecordDeclaration() != null;
-            method = (MethodDeclaration) restoreFunctionDeclaration(method.getRecordDeclaration(), method,
+            method = (Method) restoreFunctionDeclaration(method.getRecordDeclaration(), method,
                     new ArrayList<>(method.getRecordDeclaration().getMethods()));
         }
+        EogNormalizer.normalize(method);
         if (lastVisitedMethod.contains(method)) {
             // recursive call detected
             // ToDo: just set all changed variables to unknown like in loops
@@ -1773,7 +1780,7 @@ public class AbstractInterpretation {
         }
         lastVisitedMethod.add(method);
         visitedLinesRecorder.recordFirstLineVisited(method);
-        for (FunctionDeclaration subMethod : method.getOverriddenBy()) {
+        for (Function subMethod : method.getOverriddenBy()) {
             visitedLinesRecorder.recordFirstLineVisited(subMethod);
         }
         boolean removeDeadCodeBackup = this.removeDeadCode;

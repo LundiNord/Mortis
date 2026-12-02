@@ -4,7 +4,7 @@ import de.fraunhofer.aisec.cpg.TranslationContext
 import de.fraunhofer.aisec.cpg.TranslationResult
 import de.fraunhofer.aisec.cpg.graph.Component
 import de.fraunhofer.aisec.cpg.graph.Node
-import de.fraunhofer.aisec.cpg.graph.declarations.NamespaceDeclaration
+import de.fraunhofer.aisec.cpg.graph.declarations.Namespace
 import de.fraunhofer.aisec.cpg.graph.records
 import de.fraunhofer.aisec.cpg.passes.ProgramDependenceGraphPass
 import de.fraunhofer.aisec.cpg.passes.TranslationResultPass
@@ -55,7 +55,7 @@ class AiPass(ctx: TranslationContext) : TranslationResultPass(ctx) {
                             translationUnit.declarationEdges.removeAt(tuIndex)
                         }
                         // Try removing from Namespaces
-                        for (ns in translationUnit.declarations.filterIsInstance<NamespaceDeclaration>()) {
+                        for (ns in translationUnit.declarations.filterIsInstance<Namespace>()) {
                             val nsIndex = ns.declarations.indexOf(recordDeclaration)
                             if (nsIndex > 0) {
                                 ns.declarations.removeAt(nsIndex)

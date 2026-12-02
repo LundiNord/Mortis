@@ -23,7 +23,7 @@ import de.fraunhofer.aisec.cpg.TranslationConfiguration;
 import de.fraunhofer.aisec.cpg.TranslationManager;
 import de.fraunhofer.aisec.cpg.TranslationResult;
 import de.fraunhofer.aisec.cpg.graph.Component;
-import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnitDeclaration;
+import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
 import de.fraunhofer.aisec.cpg.passes.ControlDependenceGraphPass;
 import de.fraunhofer.aisec.cpg.passes.ControlFlowSensitiveDFGPass;
 import de.fraunhofer.aisec.cpg.passes.DFGPass;
@@ -32,11 +32,10 @@ import de.fraunhofer.aisec.cpg.passes.EvaluationOrderGraphPass;
 import de.fraunhofer.aisec.cpg.passes.ImportResolver;
 import de.fraunhofer.aisec.cpg.passes.JavaExternalTypeHierarchyResolver;
 import de.fraunhofer.aisec.cpg.passes.JavaExtraPass;
-import de.fraunhofer.aisec.cpg.passes.JavaImportResolver;
 import de.fraunhofer.aisec.cpg.passes.Pass;
 import de.fraunhofer.aisec.cpg.passes.ProgramDependenceGraphPass;
-import de.fraunhofer.aisec.cpg.passes.ResolveCallExpressionAmbiguityPass;
-import de.fraunhofer.aisec.cpg.passes.ResolveMemberExpressionAmbiguityPass;
+import de.fraunhofer.aisec.cpg.passes.ResolveCallAmbiguityPass;
+import de.fraunhofer.aisec.cpg.passes.ResolveMemberAmbiguityPass;
 import de.fraunhofer.aisec.cpg.passes.SymbolResolver;
 import de.fraunhofer.aisec.cpg.passes.TypeHierarchyResolver;
 import de.fraunhofer.aisec.cpg.passes.TypeResolver;
@@ -71,7 +70,7 @@ class DeadCodeDetectionTest {
         AbstractInterpretation interpretation = new AbstractInterpretation(new VisitedLinesRecorder(), true);
 
         Component comp = result.getComponents().getFirst();
-        for (TranslationUnitDeclaration translationUnit : comp.getTranslationUnits()) {
+        for (TranslationUnit translationUnit : comp.getTranslationUnits()) {
             Assertions.assertNotNull(translationUnit.getName().getParent());
             if (translationUnit.getName().getParent().getLocalName().endsWith("Main") || comp.getTranslationUnits().size() == 1) {
                 interpretation.runMain(translationUnit);
@@ -86,15 +85,14 @@ class DeadCodeDetectionTest {
         try {
             TranslationConfiguration.Builder configBuilder = new TranslationConfiguration.Builder().inferenceConfiguration(inferenceConfiguration)
                     .sourceLocations(files.toArray(new File[] {})).registerLanguage("de.fraunhofer.aisec.cpg.frontends.java.JavaLanguage");
-            List<Class<? extends Pass<?>>> passClasses = new ArrayList<>(
-                    List.of(TypeResolver.class, TypeHierarchyResolver.class, JavaExternalTypeHierarchyResolver.class, JavaImportResolver.class,
-                            ImportResolver.class, SymbolResolver.class, DynamicInvokeResolver.class, EvaluationOrderGraphPass.class,
-                            ControlDependenceGraphPass.class, ProgramDependenceGraphPass.class, DFGPass.class, JavaExtraPass.class,
-                            ControlFlowSensitiveDFGPass.class, ResolveCallExpressionAmbiguityPass.class, ResolveMemberExpressionAmbiguityPass.class));
+            List<Class<? extends Pass<?>>> passClasses = new ArrayList<>(List.of(TypeResolver.class, TypeHierarchyResolver.class,
+                    JavaExternalTypeHierarchyResolver.class, ImportResolver.class, SymbolResolver.class, DynamicInvokeResolver.class,
+                    EvaluationOrderGraphPass.class, ControlDependenceGraphPass.class, ProgramDependenceGraphPass.class, DFGPass.class,
+                    JavaExtraPass.class, ControlFlowSensitiveDFGPass.class, ResolveCallAmbiguityPass.class, ResolveMemberAmbiguityPass.class));
             for (Class<? extends Pass<?>> passClass : passClasses) {
                 configBuilder.registerPass(getKClass(passClass));
             }
-            translationResult = TranslationManager.builder().config(configBuilder.build()).build().analyze().get();
+            translationResult = TranslationManager.builder().config(configBuilder.build()).build().analyze(null, null).get();
         } catch (ExecutionException | ConfigurationException e) {
             throw new ParsingException(List.copyOf(files).getFirst(), e);
         }

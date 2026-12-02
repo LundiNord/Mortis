@@ -1,11 +1,11 @@
 package de.jplag.java_cpg.ai
 
 import de.fraunhofer.aisec.cpg.TranslationContext
-import de.fraunhofer.aisec.cpg.graph.declarations.ConstructorDeclaration
-import de.fraunhofer.aisec.cpg.graph.declarations.MethodDeclaration
-import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnitDeclaration
+import de.fraunhofer.aisec.cpg.graph.declarations.Constructor
+import de.fraunhofer.aisec.cpg.graph.declarations.Method
+import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit
 import de.fraunhofer.aisec.cpg.graph.methods
-import de.fraunhofer.aisec.cpg.graph.statements.expressions.ConstructExpression
+import de.fraunhofer.aisec.cpg.graph.expressions.Construction
 import de.fraunhofer.aisec.cpg.graph.types.FunctionType
 import de.fraunhofer.aisec.cpg.graph.types.Type
 import de.fraunhofer.aisec.cpg.passes.ProgramDependenceGraphPass
@@ -27,11 +27,11 @@ class AiMethodPass(ctx: TranslationContext) : TranslationUnitPass(ctx) {
         // Nothing to do
     }
 
-    override fun accept(p0: TranslationUnitDeclaration) {
+    override fun accept(p0: TranslationUnit) {
         val visitedLinesRecorder = VisitedLinesRecorder()
-        val methods: List<MethodDeclaration> = p0.methods
+        val methods: List<Method> = p0.methods
         for (method in methods) {
-            if (method.hasBody() && method !is ConstructorDeclaration) {
+            if (method.hasBody() && method !is Constructor) {
                 analyseMethod(method, visitedLinesRecorder)
             }
         }
@@ -39,7 +39,7 @@ class AiMethodPass(ctx: TranslationContext) : TranslationUnitPass(ctx) {
         deadCountCallback!!.accept(visitedLinesRecorder.deadCodeCount)
     }
 
-    fun analyseMethod(method: MethodDeclaration, visitedLinesRecorder: VisitedLinesRecorder) {
+    fun analyseMethod(method: Method, visitedLinesRecorder: VisitedLinesRecorder) {
         val abstractInterpretation = AbstractInterpretation(visitedLinesRecorder, removeDeadCode)
         AbstractInterpretation.setContinueOnError(continueOnError)
         abstractInterpretation.setMethodAnalysisMode()
@@ -58,7 +58,7 @@ class AiMethodPass(ctx: TranslationContext) : TranslationUnitPass(ctx) {
             val cpgType = de.jplag.java_cpg.ai.variables.Type.fromCpgType(type)
             var value: IValue
             if (cpgType == de.jplag.java_cpg.ai.variables.Type(de.jplag.java_cpg.ai.variables.Type.TypeEnum.OBJECT)) {
-                val constructExpression = ConstructExpression()
+                val constructExpression = Construction()
                 constructExpression.name = paramDecl.name
                 constructExpression.type = type
                 value = AbstractInterpretation.createNewObject(constructExpression)

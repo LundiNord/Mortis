@@ -9,7 +9,7 @@ import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import de.fraunhofer.aisec.cpg.graph.declarations.MethodDeclaration;
+import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.AbstractInterpretation;
 import de.jplag.java_cpg.ai.variables.Scope;
 import de.jplag.java_cpg.ai.variables.Type;
@@ -66,7 +66,7 @@ public class JavaObject extends Value implements IJavaObject {
      * of this method.
      * @return null if the method is not known.
      */
-    public IValue callMethod(@NotNull String methodName, List<IValue> paramVars, MethodDeclaration method, @NotNull Type expectedType) {
+    public IValue callMethod(@NotNull String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType) {
         if (abstractInterpretation == null || abstractInterpretation.isMethodAnalysisMode()) {
             return Value.valueFactory(expectedType);
         }

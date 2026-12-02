@@ -5,7 +5,7 @@ import java.util.List;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import de.fraunhofer.aisec.cpg.graph.declarations.MethodDeclaration;
+import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.AbstractInterpretation;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.Variable;
@@ -26,7 +26,7 @@ public interface IJavaObject extends IValue {
      * of this method.
      * @return the return value of the method.
      */
-    IValue callMethod(@NotNull String methodName, List<IValue> paramVars, MethodDeclaration method, @NotNull Type expectedType);
+    IValue callMethod(@NotNull String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType);
 
     /**
      * Accesses a field of this object.
