@@ -5,7 +5,6 @@ import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 
 import de.jplag.java_cpg.ai.variables.Type;
-import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
@@ -65,102 +64,36 @@ public class CharValue extends Value implements ICharValue {
 
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (other instanceof VoidValue) {
-            other = new CharValue();
+        if (other instanceof IStringValue) {    // string concatenation: keep the operand order
+            IValue thisString = information ? Value.valueFactory(String.valueOf(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            return thisString.binaryOperation(operator, other);
         }
-        switch (operator) {
-            case "==" -> {
-                CharValue otherCharValue = (CharValue) other;
-                if (this.information && otherCharValue.information) {
-                    return new BooleanValue(this.value == otherCharValue.value);
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "!=" -> {
-                CharValue otherCharValue = (CharValue) other;
-                if (this.information && otherCharValue.information) {
-                    return new BooleanValue(this.value != otherCharValue.value);
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "+" -> {
-                if (other instanceof CharValue otherCharValue) {
-                    if (this.information && otherCharValue.information) {
-                        return new CharValue((char) (this.value + otherCharValue.value));
-                    } else {
-                        return new CharValue();
-                    }
-                } else if (other instanceof INumberValue numberValue) {
-                    if (this.information && numberValue.getInformation()) {
-                        return Value.getNewIntValue((char) (this.value + (char) numberValue.getValue()));
-                    } else {
-                        return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                    }
-                }
-                IStringValue otherStringValue = (IStringValue) other;
-                if (this.information && otherStringValue.getInformation()) {
-                    return Value.valueFactory(this.value + otherStringValue.getValue());
-                } else {
-                    return Value.valueFactory(new Type(Type.TypeEnum.STRING));
-                }
-            }
-            case "-" -> {
-                INumberValue otherCharValue = (INumberValue) other;
-                if (this.information && otherCharValue.getInformation()) {
-                    return new CharValue((char) (this.value - otherCharValue.getValue()));
-                } else {
-                    return new CharValue();
-                }
-            }
-            case "<" -> {
-                if (other instanceof INumberValue numberValue) {
-                    if (this.information && numberValue.getInformation()) {
-                        return new BooleanValue(this.value < numberValue.getValue());
-                    }
-                }
-                return new BooleanValue();
-            }
-            case ">" -> {
-                if (other instanceof INumberValue numberValue) {
-                    if (this.information && numberValue.getInformation()) {
-                        return new BooleanValue(this.value > numberValue.getValue());
-                    }
-                }
-                return new BooleanValue();
-            }
-            case ">=" -> {
-                if (other instanceof INumberValue numberValue) {
-                    if (this.information && numberValue.getInformation()) {
-                        return new BooleanValue(this.value >= numberValue.getValue());
-                    }
-                }
-                return new BooleanValue();
-            }
-            case "<=" -> {
-                if (other instanceof INumberValue numberValue) {
-                    if (this.information && numberValue.getInformation()) {
-                        return new BooleanValue(this.value <= numberValue.getValue());
-                    }
-                }
-                return new BooleanValue();
-            }
-            case "*" -> {
-                INumberValue otherCharValue = (INumberValue) other;
-                if (this.information && otherCharValue.getInformation()) {
-                    return Value.valueFactory(this.value * otherCharValue.getValue());
-                } else {
-                    return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                }
-            }
-            default -> throw new IllegalArgumentException("Unknown binary operator: " + operator + " for " + getType());
-        }
+        // binary numeric promotion: char op char / char op int are evaluated as int (or double) operations
+        IValue otherNumber = other instanceof INumberValue ? Value.convertToPrimitive(other, other instanceof ICharValue ? "int" : null)
+                : Value.valueFactory(new Type(Type.TypeEnum.INT));
+        return toIntValue().binaryOperation(operator, otherNumber);
+    }
+
+    @NotNull
+    private IValue toIntValue() {
+        return information ? Value.valueFactory((int) value) : Value.valueFactory(new Type(Type.TypeEnum.INT));
     }
 
     @Override
     public IValue unaryOperation(@NotNull String operator) {
         switch (operator) {
+            case "toString" -> {
+                return information ? Value.valueFactory(String.valueOf(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            }
+            case "++", "--" -> {    // the result stays a char
+                if (!information) {
+                    return new CharValue();
+                }
+                return new CharValue((char) (operator.equals("++") ? value + 1 : value - 1));
+            }
+            case "-", "+", "~" -> {
+                return toIntValue().unaryOperation(operator);
+            }
             default -> throw new IllegalArgumentException("Unary operation " + operator + " not supported for " + getType());
         }
     }

@@ -13,7 +13,6 @@ import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
 import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
-import de.jplag.java_cpg.ai.variables.values.numbers.IIntNumber;
 import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 import de.jplag.java_cpg.ai.variables.values.string.IStringValue;
 
@@ -48,8 +47,18 @@ public class Integer extends JavaObject implements ISpecialObject {
     public IValue callMethod(@NotNull java.lang.String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType) {
         switch (methodName) {
             case "parseInt", "valueOf" -> {
-                assert paramVars.size() == 1;
                 IValue value = paramVars.getFirst();
+                if (paramVars.size() == 2) {    // with radix
+                    if (value instanceof IStringValue str && str.getInformation() && paramVars.get(1) instanceof INumberValue radix
+                            && radix.getInformation()) {
+                        try {
+                            return Value.valueFactory(java.lang.Integer.parseInt(str.getValue(), (int) radix.getValue()));
+                        } catch (NumberFormatException e) {
+                            // Java throws: the result is never used
+                        }
+                    }
+                    return Value.valueFactory(new Type(Type.TypeEnum.INT));
+                }
                 switch (value) {
                     case IStringValue str -> {
                         return str.callMethod("parseInt", paramVars, null, expectedType);
@@ -57,11 +66,32 @@ public class Integer extends JavaObject implements ISpecialObject {
                     case VoidValue _ -> {
                         return Value.valueFactory(new Type(Type.TypeEnum.INT));
                     }
-                    case IIntNumber intNumber -> {
-                        return intNumber;
+                    default -> {
+                        // Integer.valueOf(int) or Integer.valueOf(char): the int value
+                        return Value.convertToPrimitive(value, "int");
                     }
-                    default -> throw new IllegalStateException("Unexpected value: " + value);
                 }
+            }
+            case "max", "min", "sum", "compare" -> {
+                assert paramVars.size() == 2;
+                IValue first = Value.convertToPrimitive(paramVars.get(0), "int");
+                IValue second = Value.convertToPrimitive(paramVars.get(1), "int");
+                return first.binaryOperation(switch (methodName) {
+                    case "sum" -> "+";
+                    case "compare" -> "compareTo";
+                    default -> methodName;
+                }, second);
+            }
+            case "abs", "signum" -> {
+                assert paramVars.size() == 1;
+                IValue value = Value.convertToPrimitive(paramVars.getFirst(), "int");
+                if (methodName.equals("abs")) {
+                    return value.unaryOperation("abs");
+                }
+                if (value instanceof INumberValue number && number.getInformation()) {
+                    return Value.valueFactory(java.lang.Integer.signum((int) number.getValue()));
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.INT));
             }
             case "toString" -> {
                 if (paramVars.size() == 2) {    // with radix
@@ -72,7 +102,7 @@ public class Integer extends JavaObject implements ISpecialObject {
                 switch (value) {
                     case INumberValue intValue -> {
                         if (intValue.getInformation()) {
-                            return Value.valueFactory(java.lang.Double.toString(intValue.getValue()));
+                            return Value.valueFactory(java.lang.Integer.toString((int) intValue.getValue()));
                         } else {
                             return Value.valueFactory(new Type(Type.TypeEnum.STRING));
                         }
@@ -80,13 +110,26 @@ public class Integer extends JavaObject implements ISpecialObject {
                     case VoidValue _ -> {
                         return Value.valueFactory(new Type(Type.TypeEnum.STRING));
                     }
-                    default -> throw new IllegalStateException("Unexpected value: " + value);
+                    default -> {
+                        return Value.valueFactory(new Type(Type.TypeEnum.STRING));
+                    }
                 }
             }
             default -> {
-                return new VoidValue();
+                return Value.valueFactory(expectedType);
             }
         }
+    }
+
+    @Override
+    public IValue accessField(@NotNull java.lang.String fieldName, @NotNull Type expectedType) {
+        return switch (fieldName) {
+            case "MAX_VALUE" -> Value.valueFactory(java.lang.Integer.MAX_VALUE);
+            case "MIN_VALUE" -> Value.valueFactory(java.lang.Integer.MIN_VALUE);
+            case "SIZE" -> Value.valueFactory(java.lang.Integer.SIZE);
+            case "BYTES" -> Value.valueFactory(java.lang.Integer.BYTES);
+            default -> Value.valueFactory(expectedType);
+        };
     }
 
     @NotNull

@@ -8,7 +8,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
@@ -60,5 +62,20 @@ class DeadCodeCliTest {
     void toJsonOnEmptyRecorderEmitsEmptyReport() {
         String json = DeadCodeCli.toJson(new VisitedLinesRecorder());
         assertEquals("{\"files\":[],\"totalDeadLines\":0}", json);
+    }
+
+    /**
+     * The report used to list never-visited lines (braces, blank lines) instead of dead code, required the main class to be
+     * called Main and left out files that are never entered.
+     */
+    @Test
+    void reportsDeadCodeOnly() throws ParsingException, InterruptedException {
+        VisitedLinesRecorder recorder = DeadCodeCli.analyze(resourceDir("java/ai/bugs/cliProject"));
+        Map<String, Set<Integer>> byFile = new java.util.HashMap<>();
+        recorder.getDeadLines().forEach((uri, lines) -> byFile.put(new File(uri).getName(), lines));
+        // dead else branch (lines 7-8; line 6 "} else {" closes the executed then-block); line 9 is a live return
+        assertEquals(Set.of(7, 8), byFile.get("App.java"), byFile.toString());
+        // toString is called implicitly by println and must not be reported; unused() is never called
+        assertEquals(Set.of(16, 17), byFile.get("Point.java"), byFile.toString());
     }
 }

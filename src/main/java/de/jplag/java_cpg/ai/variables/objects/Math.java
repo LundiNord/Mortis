@@ -132,6 +132,15 @@ public class Math extends JavaObject implements ISpecialObject {
         }
     }
 
+    @Override
+    public IValue accessField(@NotNull java.lang.String fieldName, @NotNull Type expectedType) {
+        return switch (fieldName) {
+            case "PI" -> Value.valueFactory(java.lang.Math.PI);
+            case "E" -> Value.valueFactory(java.lang.Math.E);
+            default -> Value.valueFactory(expectedType);
+        };
+    }
+
     @NotNull
     @Override
     public JavaObject copy() {

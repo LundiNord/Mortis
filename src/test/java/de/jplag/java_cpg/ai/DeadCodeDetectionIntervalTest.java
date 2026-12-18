@@ -32,7 +32,8 @@ class DeadCodeDetectionIntervalTest {
         Value.setUsedIntAiType(IntAiType.INTERVALS);
         AbstractInterpretation interpretation = interpretFromResource("java/ai/simple");
         JavaObject main = getMainObject(interpretation);
-        assertEquals(400, ((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getValue());
+        // x + y < 100 is possible in Java: Math.abs(Integer.MIN_VALUE) is negative and x + 100 overflows for large x
+        assertFalse(((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getInformation());
         assertEquals(100, ((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getValue());
     }
 
@@ -41,7 +42,13 @@ class DeadCodeDetectionIntervalTest {
         Value.setUsedIntAiType(IntAiType.SET);
         AbstractInterpretation interpretation = interpretFromResource("java/ai/simple");
         JavaObject main = getMainObject(interpretation);
-        assertEquals(400, ((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getValue());  // z
+        // z is 400 or 600: x + y < 100 is possible in Java (Math.abs(Integer.MIN_VALUE) is negative, x + 100 overflows)
+        IntSetValue z = (IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT));
+        assertEquals(2, z.getIntervals().size());
+        assertEquals(400, z.getIntervals().getFirst().getLowerBound());
+        assertEquals(400, z.getIntervals().getFirst().getUpperBound());
+        assertEquals(600, z.getIntervals().getLast().getLowerBound());
+        assertEquals(600, z.getIntervals().getLast().getUpperBound());
         assertEquals(100, ((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getValue());
     }
 
@@ -53,7 +60,8 @@ class DeadCodeDetectionIntervalTest {
         Value.setUsedIntAiType(IntAiType.INTERVALS);
         AbstractInterpretation interpretation = interpretFromResource("java/ai/simple2");
         JavaObject main = getMainObject(interpretation);
-        assertEquals(400, ((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getValue());
+        // x + y < 100 is possible in Java: Math.abs(Integer.MIN_VALUE) is negative and x + 100 overflows for large x
+        assertFalse(((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getInformation());
         assertFalse(((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getInformation());
     }
 
@@ -130,7 +138,9 @@ class DeadCodeDetectionIntervalTest {
         assertEquals(210, ((IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getUpperBound());
         assertEquals(161, ((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getValue());
         assertFalse(((INumberValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getInformation());
-        assertEquals(150, ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
+        // positive = Math.abs(x) + 1 <= 0 is possible in Java (x = Integer.MIN_VALUE or Integer.MAX_VALUE): result3 may be -14
+        // + 75
+        assertEquals(61, ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
         assertEquals(450, ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getUpperBound());
         assertFalse(((INumberValue) main.accessField("result4", new Type(Type.TypeEnum.INT))).getInformation());
         assertEquals(501, ((IntSetValue) main.accessField("result4", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
@@ -144,9 +154,13 @@ class DeadCodeDetectionIntervalTest {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/intervalMulti");
         JavaObject main = getMainObject(interpretation);
         assertFalse(((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getInformation());
-        assertEquals(0, ((IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
-        assertEquals(Integer.MAX_VALUE,
+        // Math.abs(x) is Integer.MIN_VALUE or in [0, Integer.MAX_VALUE]
+        assertEquals(2, ((IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getIntervals().size());
+        assertEquals(Integer.MIN_VALUE,
                 ((IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getUpperBound());
+        assertEquals(0, ((IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getIntervals().getLast().getLowerBound());
+        assertEquals(Integer.MAX_VALUE,
+                ((IntSetValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getIntervals().getLast().getUpperBound());
         assertFalse(((INumberValue) main.accessField("result2, new Type(Type.TypeEnum.INT)", new Type(Type.TypeEnum.INT))).getInformation());
         assertEquals(2, ((IntSetValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getIntervals().size());     // y
         assertEquals(10, ((IntSetValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
@@ -154,9 +168,12 @@ class DeadCodeDetectionIntervalTest {
         assertEquals(200, ((IntSetValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getIntervals().getLast().getLowerBound());
         assertEquals(300, ((IntSetValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getIntervals().getLast().getUpperBound());
         assertFalse(((INumberValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getInformation());
-        assertEquals(11, ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
+        // 1 + x + y: x + y overflows for x near Integer.MAX_VALUE and x = Math.abs(Integer.MIN_VALUE) is negative
+        assertEquals(11, ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getLast().getLowerBound());
         assertEquals(Integer.MAX_VALUE,
-                ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getUpperBound());
+                ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getLast().getUpperBound());
+        assertEquals(Integer.MIN_VALUE,
+                ((IntSetValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());
         assertFalse(((INumberValue) main.accessField("result4", new Type(Type.TypeEnum.INT))).getInformation());
         assertEquals(2, ((IntSetValue) main.accessField("result4", new Type(Type.TypeEnum.INT))).getIntervals().size());
         assertEquals(20, ((IntSetValue) main.accessField("result4", new Type(Type.TypeEnum.INT))).getIntervals().getFirst().getLowerBound());

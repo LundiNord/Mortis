@@ -9,8 +9,10 @@ import org.jetbrains.annotations.NotNull;
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.VariableName;
+import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
+import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.string.IStringValue;
 
 /**
@@ -45,15 +47,36 @@ public class Boolean extends JavaObject implements ISpecialObject {
         switch (methodName) {
             case "parseBoolean" -> {
                 assert paramVars.size() == 1;
-                IValue value = paramVars.getFirst();
-                switch (value) {
-                    case IStringValue str -> {
-                        return str.callMethod("parseBoolean", paramVars, null, expectedType);
-                    }
-                    default -> throw new IllegalStateException("Unexpected value: " + value);
+                if (paramVars.getFirst() instanceof IStringValue str && str.getInformation()) {
+                    return Value.valueFactory(java.lang.Boolean.parseBoolean(str.getValue()));
                 }
+                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
-            default -> throw new UnsupportedOperationException(methodName);
+            case "valueOf" -> {     // Boolean valueOf(boolean) || Boolean valueOf(String)
+                assert paramVars.size() == 1;
+                if (paramVars.getFirst() instanceof BooleanValue bool) {
+                    return bool.copy();
+                }
+                return callMethod("parseBoolean", paramVars, method, expectedType);
+            }
+            case "toString" -> {    // static String toString(boolean)
+                if (paramVars.size() == 1 && paramVars.getFirst() instanceof BooleanValue bool && bool.getInformation()) {
+                    return Value.valueFactory(java.lang.Boolean.toString(bool.getValue()));
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            }
+            case "logicalAnd", "logicalOr", "logicalXor" -> {
+                assert paramVars.size() == 2;
+                java.lang.String operator = switch (methodName) {
+                    case "logicalAnd" -> "&";
+                    case "logicalOr" -> "|";
+                    default -> "^";
+                };
+                return paramVars.getFirst().binaryOperation(operator, paramVars.get(1));
+            }
+            default -> {
+                return Value.valueFactory(expectedType);
+            }
         }
     }
 

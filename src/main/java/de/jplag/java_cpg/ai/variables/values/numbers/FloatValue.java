@@ -91,111 +91,45 @@ public class FloatValue extends Value implements INumberValue, IFloatNumber {
 
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (other instanceof VoidValue) {
-            return new VoidValue();
+        if (other instanceof IStringValue) {    // string concatenation: keep the operand order
+            IValue thisString = information ? Value.valueFactory(Double.toString(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            return thisString.binaryOperation(operator, other);
         }
-        if (other instanceof IStringValue) {
-            return other.binaryOperation(operator, this);
-        }
-        assert other instanceof INumberValue : "Expected a number value for binary operation, but got " + other.getType();
+        boolean known = information && other instanceof INumberValue otherNumber && otherNumber.getInformation();
+        double otherValue = known ? ((INumberValue) other).getValue() : 0;
         switch (operator) {
-            case "+" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new FloatValue(this.value + ((INumberValue) other).getValue());
-                } else {
-                    return new FloatValue();
-                }
-            }
-            case "<" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new BooleanValue(this.value < ((INumberValue) other).getValue());
-                } else {
+            case "<", ">", "<=", ">=", "==", "!=" -> {
+                if (!known) {
                     return new BooleanValue();
                 }
-            }
-            case ">" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new BooleanValue(this.value > ((INumberValue) other).getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "-" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new FloatValue(this.value - ((INumberValue) other).getValue());
-                } else {
-                    return new FloatValue();
-                }
-            }
-            case "==" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new BooleanValue(this.value == ((INumberValue) other).getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "!=" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new BooleanValue(this.value != ((INumberValue) other).getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "*" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new FloatValue(this.value * ((INumberValue) other).getValue());
-                } else {
-                    return new FloatValue();
-                }
-            }
-            case "/" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new FloatValue(this.value / ((INumberValue) other).getValue());
-                } else {
-                    return new FloatValue();
-                }
-            }
-            case "pow" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new FloatValue(Math.pow(this.value, ((INumberValue) other).getValue()));
-                } else {
-                    return new FloatValue();
-                }
-            }
-            case "<=" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new BooleanValue(this.value <= ((INumberValue) other).getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case ">=" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new BooleanValue(this.value >= ((INumberValue) other).getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "%" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    return new FloatValue(this.value % ((INumberValue) other).getValue());
-                } else {
-                    return new FloatValue();
-                }
+                return new BooleanValue(switch (operator) {
+                    case "<" -> value < otherValue;
+                    case ">" -> value > otherValue;
+                    case "<=" -> value <= otherValue;
+                    case ">=" -> value >= otherValue;
+                    case "==" -> value == otherValue;
+                    default -> value != otherValue;
+                });
             }
             case "compareTo" -> {
-                if (information && ((INumberValue) other).getInformation()) {
-                    double otherValue = ((INumberValue) other).getValue();
-                    if (this.value < otherValue) {
-                        return new FloatValue(-1);
-                    } else if (this.value > otherValue) {
-                        return new FloatValue(1);
-                    } else {
-                        return new FloatValue(0);
-                    }
-                } else {
+                return known ? Value.valueFactory(java.lang.Double.compare(value, otherValue)) : Value.valueFactory(new Type(Type.TypeEnum.INT));
+            }
+            case "+", "-", "*", "/", "%", "pow", "max", "min", "atan2", "hypot" -> {
+                if (!known) {
                     return new FloatValue();
                 }
+                return new FloatValue(switch (operator) {
+                    case "+" -> value + otherValue;
+                    case "-" -> value - otherValue;
+                    case "*" -> value * otherValue;
+                    case "/" -> value / otherValue;
+                    case "%" -> value % otherValue;
+                    case "pow" -> Math.pow(value, otherValue);
+                    case "max" -> Math.max(value, otherValue);
+                    case "min" -> Math.min(value, otherValue);
+                    case "atan2" -> Math.atan2(value, otherValue);
+                    default -> Math.hypot(value, otherValue);
+                });
             }
             default -> throw new UnsupportedOperationException(
                     "Binary operation " + operator + " not supported between " + getType() + " and " + other.getType());
@@ -206,18 +140,33 @@ public class FloatValue extends Value implements INumberValue, IFloatNumber {
     @Impure
     public IValue unaryOperation(@NotNull String operator) {
         switch (operator) {
+            case "toString" -> {
+                return information ? Value.valueFactory(java.lang.Double.toString(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            }
             case "++" -> {
                 if (information) {
-                    this.value += 1;
+                    return new FloatValue(this.value + 1);
+                } else {
+                    return new FloatValue();
+                }
+            }
+            case "--" -> {
+                if (information) {
+                    return new FloatValue(this.value - 1);
+                } else {
+                    return new FloatValue();
+                }
+            }
+            case "+" -> {
+                if (information) {
                     return new FloatValue(this.value);
                 } else {
-                    return new BooleanValue();
+                    return new FloatValue();
                 }
             }
             case "-" -> {
                 if (information) {
-                    this.value = -this.value;
-                    return new FloatValue(this.value);
+                    return new FloatValue(-this.value);
                 } else {
                     return new FloatValue();
                 }
@@ -250,6 +199,27 @@ public class FloatValue extends Value implements INumberValue, IFloatNumber {
                     return new FloatValue();
                 }
             }
+            case "sin", "cos", "tan", "exp", "log", "log10", "cbrt", "signum", "toRadians", "toDegrees", "rint" -> {
+                if (!information) {
+                    return new FloatValue();
+                }
+                return new FloatValue(switch (operator) {
+                    case "sin" -> Math.sin(value);
+                    case "cos" -> Math.cos(value);
+                    case "tan" -> Math.tan(value);
+                    case "exp" -> Math.exp(value);
+                    case "log" -> Math.log(value);
+                    case "log10" -> Math.log10(value);
+                    case "cbrt" -> Math.cbrt(value);
+                    case "signum" -> Math.signum(value);
+                    case "toRadians" -> Math.toRadians(value);
+                    case "toDegrees" -> Math.toDegrees(value);
+                    default -> Math.rint(value);
+                });
+            }
+            case "round" -> {   // Math.round(double) returns a long
+                return information ? Value.getNewLongValue(Math.round(value)) : Value.getNewLongValue();
+            }
             default -> throw new UnsupportedOperationException("Unary operation " + operator + " not supported for " + getType());
         }
     }
@@ -266,9 +236,12 @@ public class FloatValue extends Value implements INumberValue, IFloatNumber {
             this.information = false;
             return;
         }
-        assert other instanceof FloatValue;
-        FloatValue otherFloat = (FloatValue) other;
-        if (this.information && otherFloat.information && this.value == otherFloat.value) {
+        if (!(other instanceof INumberValue otherNumber)) {
+            this.information = false;
+            return;
+        }
+        // other may be an int value (e.g. "double d = 1.5; if (c) d = 0;")
+        if (this.information && otherNumber.getInformation() && this.value == otherNumber.getValue()) {
             // keep information
         } else {
             this.information = false;

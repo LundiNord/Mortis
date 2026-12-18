@@ -1,5 +1,7 @@
 package de.jplag.java_cpg.ai.variables.values.numbers.helpers;
 
+import java.util.List;
+
 import org.checkerframework.dataflow.qual.Impure;
 import org.checkerframework.dataflow.qual.Pure;
 import org.jetbrains.annotations.NotNull;
@@ -50,6 +52,107 @@ public class IntInterval extends Interval<Integer> {
         this.upperBound = upperBound;
     }
 
+    /**
+     * @param lo the exact lower bound of a result.
+     * @param hi the exact upper bound of a result.
+     * @return the interval of the results after Java's int overflow (wrap-around): exact if both bounds wrap by the same
+     * amount, the whole range otherwise.
+     */
+    @Pure
+    @NotNull
+    static IntInterval wrapped(long lo, long hi) {
+        assert lo <= hi;
+        if (hi - lo >= (1L << 32)) {
+            return new IntInterval();
+        }
+        int wrappedLo = (int) lo;
+        int wrappedHi = (int) hi;
+        if (wrappedLo <= wrappedHi) {
+            return new IntInterval(wrappedLo, wrappedHi);
+        }
+        return new IntInterval();   // the results wrap around the end of the int range
+    }
+
+    /**
+     * @param lo the exact lower bound of a result.
+     * @param hi the exact upper bound of a result.
+     * @return the results after Java's int overflow as one or two intervals: a range that wraps around the end of the int
+     * range is split into its two parts.
+     */
+    @Pure
+    @NotNull
+    static List<IntInterval> wrappedParts(long lo, long hi) {
+        assert lo <= hi;
+        if (hi - lo >= (1L << 32)) {
+            return List.of(new IntInterval());
+        }
+        int wrappedLo = (int) lo;
+        int wrappedHi = (int) hi;
+        if (wrappedLo <= wrappedHi) {
+            return List.of(new IntInterval(wrappedLo, wrappedHi));
+        }
+        return List.of(new IntInterval(MIN_VALUE, wrappedHi), new IntInterval(wrappedLo, MAX_VALUE));
+    }
+
+    /**
+     * Like the binary operations of this class, but a result that wraps around the end of the int range is split into two
+     * intervals instead of being widened to the whole range.
+     * @param operator one of + - * /.
+     * @param other the right operand.
+     * @return the possible results.
+     */
+    @Pure
+    @NotNull
+    public List<IntInterval> binaryParts(@NotNull String operator, @NotNull Interval<Integer> other) {
+        long a = lowerBound;
+        long b = upperBound;
+        long c = getLowerBound(other);
+        long d = getUpperBound(other);
+        return switch (operator) {
+            case "+" -> wrappedParts(a + c, b + d);
+            case "-" -> wrappedParts(a - d, b - c);
+            case "*" -> wrappedParts(Math.min(Math.min(a * c, a * d), Math.min(b * c, b * d)),
+                    Math.max(Math.max(a * c, a * d), Math.max(b * c, b * d)));
+            case "/" -> {
+                if (c <= 0 && d >= 0) {
+                    yield List.of(new IntInterval());
+                }
+                yield wrappedParts(Math.min(Math.min(a / c, a / d), Math.min(b / c, b / d)),
+                        Math.max(Math.max(a / c, a / d), Math.max(b / c, b / d)));
+            }
+            default -> throw new IllegalArgumentException(operator);
+        };
+    }
+
+    /**
+     * Like the unary operations of this class, but a result that wraps around the end of the int range is split into two
+     * intervals instead of being widened to the whole range.
+     * @param operator one of ++ -- - abs.
+     * @return the possible results.
+     */
+    @Pure
+    @NotNull
+    public List<IntInterval> unaryParts(@NotNull String operator) {
+        return switch (operator) {
+            case "++" -> wrappedParts((long) lowerBound + 1, (long) upperBound + 1);
+            case "--" -> wrappedParts((long) lowerBound - 1, (long) upperBound - 1);
+            case "-" -> wrappedParts(-(long) upperBound, -(long) lowerBound);
+            case "abs" -> {
+                if (lowerBound != MIN_VALUE) {
+                    yield List.of(abs());
+                }
+                // Math.abs(MIN_VALUE) is MIN_VALUE in Java
+                List<IntInterval> parts = new java.util.ArrayList<>();
+                parts.add(new IntInterval(MIN_VALUE));
+                if (upperBound != MIN_VALUE) {
+                    parts.add(new IntInterval(MIN_VALUE + 1, upperBound).abs());
+                }
+                yield parts;
+            }
+            default -> throw new IllegalArgumentException(operator);
+        };
+    }
+
     @Pure
     private static int safeAbs(int x) {
         if (x == Integer.MIN_VALUE) {
@@ -97,22 +200,13 @@ public class IntInterval extends Interval<Integer> {
     @Pure
     @Override
     public IntInterval plus(@NotNull Interval<Integer> other) {
-        long loSum = (long) lowerBound + (long) getLowerBound(other);
-        long hiSum = (long) upperBound + (long) getUpperBound(other);
-        int lo = loSum > MAX_VALUE ? MAX_VALUE : (loSum < MIN_VALUE ? MIN_VALUE : (int) loSum);
-        int hi = hiSum > MAX_VALUE ? MAX_VALUE : (hiSum < MIN_VALUE ? MIN_VALUE : (int) hiSum);
-        return new IntInterval(lo, hi);
+        return wrapped((long) lowerBound + getLowerBound(other), (long) upperBound + getUpperBound(other));
     }
 
     @Pure
     @Override
     public IntInterval minus(@NotNull Interval<Integer> other) {
-        long loSum = (long) lowerBound - (long) other.upperBound;
-        long hiSum = (long) upperBound - (long) other.lowerBound;
-        int lo = loSum > MAX_VALUE ? MAX_VALUE : (loSum < MIN_VALUE ? MIN_VALUE : (int) loSum);
-        int hi = hiSum > MAX_VALUE ? MAX_VALUE : (hiSum < MIN_VALUE ? MIN_VALUE : (int) hiSum);
-        assert lo <= hi;
-        return new IntInterval(lo, hi);
+        return wrapped((long) lowerBound - getUpperBound(other), (long) upperBound - getLowerBound(other));
     }
 
     @Pure
@@ -124,9 +218,7 @@ public class IntInterval extends Interval<Integer> {
         long p4 = (long) upperBound * getUpperBound(other);
         long loLong = Math.min(Math.min(p1, p2), Math.min(p3, p4));
         long hiLong = Math.max(Math.max(p1, p2), Math.max(p3, p4));
-        int lo = loLong > MAX_VALUE ? MAX_VALUE : (loLong < MIN_VALUE ? MIN_VALUE : (int) loLong);
-        int hi = hiLong > MAX_VALUE ? MAX_VALUE : (hiLong < MIN_VALUE ? MIN_VALUE : (int) hiLong);
-        return new IntInterval(lo, hi);
+        return wrapped(loLong, hiLong);
     }
 
     @Pure
@@ -135,14 +227,31 @@ public class IntInterval extends Interval<Integer> {
         if (getLowerBound(other) <= 0 && getUpperBound(other) >= 0) {
             return new IntInterval(MIN_VALUE, MAX_VALUE);
         }
-        long p1 = (lowerBound == MIN_VALUE && other.lowerBound == -1) ? (long) MAX_VALUE : (long) lowerBound / (long) other.lowerBound;
-        long p2 = (lowerBound == MIN_VALUE && other.upperBound == -1) ? (long) MAX_VALUE : (long) lowerBound / (long) other.upperBound;
-        long p3 = (upperBound == MIN_VALUE && other.lowerBound == -1) ? (long) MAX_VALUE : (long) upperBound / (long) other.lowerBound;
-        long p4 = (upperBound == MIN_VALUE && other.upperBound == -1) ? (long) MAX_VALUE : (long) upperBound / (long) other.upperBound;
+        // the quotient is monotone in each operand on both sides of zero: the extremes are at the bounds (in long, so that
+        // MIN_VALUE / -1 overflows like in Java: wrapped below)
+        long p1 = (long) lowerBound / getLowerBound(other);
+        long p2 = (long) lowerBound / getUpperBound(other);
+        long p3 = (long) upperBound / getLowerBound(other);
+        long p4 = (long) upperBound / getUpperBound(other);
         long loLong = Math.min(Math.min(p1, p2), Math.min(p3, p4));
         long hiLong = Math.max(Math.max(p1, p2), Math.max(p3, p4));
-        int lo = loLong > MAX_VALUE ? MAX_VALUE : (loLong < MIN_VALUE ? MIN_VALUE : (int) loLong);
-        int hi = hiLong > MAX_VALUE ? MAX_VALUE : (hiLong < MIN_VALUE ? MIN_VALUE : (int) hiLong);
+        return wrapped(loLong, hiLong);
+    }
+
+    /**
+     * @param other the divisor.
+     * @return the interval of the remainders: |result| &lt; |divisor| and the result has the sign of the dividend.
+     */
+    @Pure
+    @NotNull
+    public IntInterval remainder(@NotNull Interval<Integer> other) {
+        if (getLowerBound(other) <= 0 && getUpperBound(other) >= 0) {
+            return new IntInterval();   // may divide by zero
+        }
+        long maxRemainder = Math.max(Math.abs((long) getLowerBound(other)), Math.abs((long) getUpperBound(other))) - 1;
+        int bound = (int) Math.min(maxRemainder, MAX_VALUE);
+        int lo = lowerBound >= 0 ? 0 : Math.max(lowerBound, -bound);
+        int hi = upperBound <= 0 ? 0 : Math.min(upperBound, bound);
         return new IntInterval(lo, hi);
     }
 
@@ -209,9 +318,9 @@ public class IntInterval extends Interval<Integer> {
     @Pure
     @Override
     public BooleanValue biggerEqual(@NotNull Interval<Integer> other) {
-        if (upperBound <= other.lowerBound) {
+        if (lowerBound >= getUpperBound(other)) {
             return new BooleanValue(true);
-        } else if (lowerBound > other.upperBound) {
+        } else if (upperBound < getLowerBound(other)) {
             return new BooleanValue(false);
         } else {
             return new BooleanValue();
@@ -221,34 +330,33 @@ public class IntInterval extends Interval<Integer> {
     @Impure
     @Override
     public IntInterval plusPlus() {
-        long newLower = (long) lowerBound + 1;
-        long newUpper = (long) upperBound + 1;
-        lowerBound = newLower > MAX_VALUE ? MAX_VALUE : (int) newLower;
-        upperBound = newUpper > MAX_VALUE ? MAX_VALUE : (int) newUpper;
+        IntInterval result = wrapped((long) lowerBound + 1, (long) upperBound + 1);
+        lowerBound = result.lowerBound;
+        upperBound = result.upperBound;
         return this.copy();
     }
 
     @Impure
     @Override
     public IntInterval minusMinus() {
-        long newLower = (long) lowerBound - 1;
-        long newUpper = (long) upperBound - 1;
-        lowerBound = newLower < MIN_VALUE ? MIN_VALUE : (int) newLower;
-        upperBound = newUpper < MIN_VALUE ? MIN_VALUE : (int) newUpper;
+        IntInterval result = wrapped((long) lowerBound - 1, (long) upperBound - 1);
+        lowerBound = result.lowerBound;
+        upperBound = result.upperBound;
         return this.copy();
     }
 
     @Pure
     @Override
     public IntInterval unaryMinus() {
-        int newLower = (upperBound == Integer.MIN_VALUE) ? Integer.MAX_VALUE : -upperBound;
-        int newUpper = (lowerBound == Integer.MIN_VALUE) ? Integer.MAX_VALUE : -lowerBound;
-        return new IntInterval(newLower, newUpper);
+        return wrapped(-(long) upperBound, -(long) lowerBound);    // -MIN_VALUE is MIN_VALUE in Java
     }
 
     @Pure
     @Override
     public IntInterval abs() {
+        if (lowerBound == MIN_VALUE) {
+            return new IntInterval();       // Math.abs(MIN_VALUE) is MIN_VALUE in Java
+        }
         if (upperBound < 0) {
             return new IntInterval(safeAbs(upperBound), safeAbs(lowerBound));
         } else if (lowerBound >= 0) {

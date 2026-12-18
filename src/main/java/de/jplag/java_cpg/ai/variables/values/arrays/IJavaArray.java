@@ -1,7 +1,9 @@
 package de.jplag.java_cpg.ai.variables.values.arrays;
 
+import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.values.IJavaObject;
 import de.jplag.java_cpg.ai.variables.values.IValue;
+import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 
 /**
@@ -16,6 +18,13 @@ public interface IJavaArray extends IJavaObject {
      * @return The value at the given index.
      */
     IValue arrayAccess(INumberValue index);
+
+    /**
+     * @return a value that over-approximates every element, e.g. for the variable of a for-each loop.
+     */
+    default IValue elementJoin() {
+        return arrayAccess((INumberValue) Value.valueFactory(new Type(Type.TypeEnum.INT)));
+    }
 
     /**
      * Assign a value to an array element at the given index.

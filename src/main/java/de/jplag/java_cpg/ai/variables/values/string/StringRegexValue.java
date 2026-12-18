@@ -1,6 +1,7 @@
 package de.jplag.java_cpg.ai.variables.values.string;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -11,12 +12,14 @@ import org.jetbrains.annotations.TestOnly;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.variables.Type;
+import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IJavaObject;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
 import de.jplag.java_cpg.ai.variables.values.NullValue;
 import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
+import de.jplag.java_cpg.ai.variables.values.chars.ICharValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 import de.jplag.java_cpg.ai.variables.values.string.regex.RegexChar;
 import de.jplag.java_cpg.ai.variables.values.string.regex.RegexChars;
@@ -24,10 +27,15 @@ import de.jplag.java_cpg.ai.variables.values.string.regex.RegexItem;
 
 /**
  * String representation using regex-like structures. Strings are objects with added functionality.
+ * <p>
+ * A string is a sequence of positions; each position is one of several chars and may be absent. The value stands for
+ * every string made of the positions in order, leaving out absent ones. Regex items are immutable.
  * @author ujiqk
  * @version 1.0
  */
 public class StringRegexValue extends JavaObject implements IStringValue {
+
+    private static final int MAX_LENGTH_SET = 64;
 
     // String=null <--> contentRegex=null
     @Nullable
@@ -39,6 +47,7 @@ public class StringRegexValue extends JavaObject implements IStringValue {
      */
     public StringRegexValue() {
         super(new Type(Type.TypeEnum.STRING));
+        contentRegex = new ArrayList<>();
         unknown = true;
     }
 
@@ -48,16 +57,8 @@ public class StringRegexValue extends JavaObject implements IStringValue {
      */
     public StringRegexValue(@Nullable String value) {
         super(new Type(Type.TypeEnum.STRING));
-        if (value == null) {
-            contentRegex = null;
-            unknown = false;
-            return;
-        }
         unknown = false;
-        contentRegex = new ArrayList<>();
-        for (char c : value.toCharArray()) {
-            contentRegex.add(new RegexChar(c));
-        }
+        contentRegex = value == null ? null : toRegex(value);
     }
 
     /**
@@ -66,15 +67,22 @@ public class StringRegexValue extends JavaObject implements IStringValue {
      */
     public StringRegexValue(@NotNull Set<String> possibleValues) {
         super(new Type(Type.TypeEnum.STRING));
-        unknown = false;
-        contentRegex = new ArrayList<>();
-        for (String possibleValue : possibleValues) {
-            List<RegexItem> possibleValueRegex = new ArrayList<>();
-            for (char c : possibleValue.toCharArray()) {
-                possibleValueRegex.add(new RegexChar(c));
-            }
-            appendAtPos(contentRegex, possibleValueRegex, contentRegex.size() - 1);
+        if (possibleValues.isEmpty()) {
+            contentRegex = new ArrayList<>();
+            unknown = true;
+            return;
         }
+        StringRegexValue result = null;
+        for (String possibleValue : possibleValues) {
+            StringRegexValue value = new StringRegexValue(possibleValue);
+            if (result == null) {
+                result = value;
+            } else {
+                result.merge(value);
+            }
+        }
+        this.contentRegex = result.contentRegex;
+        this.unknown = result.unknown;
     }
 
     private StringRegexValue(@Nullable List<RegexItem> contentRegex, boolean unknown) {
@@ -84,249 +92,267 @@ public class StringRegexValue extends JavaObject implements IStringValue {
     }
 
     @NotNull
-    private static List<RegexItem> appendAtPos(@NotNull List<RegexItem> original, @NotNull List<RegexItem> other, int i) {
-        int length = original.size();
-        i++;
-        for (int j = 0; j < other.size(); j++) {
-            if (i < length) {
-                original.get(i).merge(other.get(j));
-            } else {
-                original.add(other.get(j));
-            }
+    private static List<RegexItem> toRegex(@NotNull String value) {
+        List<RegexItem> regex = new ArrayList<>();
+        for (char c : value.toCharArray()) {
+            regex.add(new RegexChar(c));
+        }
+        return regex;
+    }
+
+    /**
+     * @return whether this is a known, non-null string.
+     */
+    private boolean known() {
+        return !unknown && contentRegex != null;
+    }
+
+    /**
+     * @return the exact text if this is a known non-null string, null otherwise.
+     */
+    @Nullable
+    private String exactText() {
+        return known() && getInformation() ? getValue() : null;
+    }
+
+    /**
+     * @return the shortest length of the represented strings.
+     */
+    private int minLength() {
+        assert contentRegex != null;
+        return (int) contentRegex.stream().filter(item -> !item.canBeEmpty()).count();
+    }
+
+    /**
+     * @return the number of leading positions that are never absent: their position is their index in the string.
+     */
+    private int fixedPrefix() {
+        assert contentRegex != null;
+        int i = 0;
+        while (i < contentRegex.size() && !contentRegex.get(i).canBeEmpty()) {
             i++;
         }
-        return original;
+        return i;
+    }
+
+    /**
+     * @return the number of trailing positions that are never absent.
+     */
+    private int fixedSuffix() {
+        assert contentRegex != null;
+        int i = 0;
+        while (i < contentRegex.size() && !contentRegex.get(contentRegex.size() - 1 - i).canBeEmpty()) {
+            i++;
+        }
+        return i;
+    }
+
+    /**
+     * @return all chars the represented strings can contain.
+     */
+    @NotNull
+    private Set<Character> allPossibleChars() {
+        assert contentRegex != null;
+        Set<Character> chars = new HashSet<>();
+        contentRegex.forEach(item -> chars.addAll(item.possibleChars()));
+        return chars;
+    }
+
+    /**
+     * @param value an argument.
+     * @return the exact text of a known string or char argument, null otherwise.
+     */
+    @Nullable
+    private static String knownText(@Nullable IValue value) {
+        if (value instanceof IStringValue string && string.getInformation()) {
+            return string.getValue();
+        }
+        if (value instanceof ICharValue character && character.getInformation()) {
+            return String.valueOf((char) (int) character.getValue());
+        }
+        return null;
+    }
+
+    /**
+     * @param other another known string.
+     * @return whether the two strings certainly have different contents.
+     */
+    private boolean certainlyDifferent(@NotNull StringRegexValue other) {
+        assert this.contentRegex != null && other.contentRegex != null;
+        if (this.contentRegex.size() < other.minLength() || other.contentRegex.size() < this.minLength()) {
+            return true;    // the lengths never match
+        }
+        int prefix = Math.min(this.fixedPrefix(), other.fixedPrefix());
+        for (int i = 0; i < prefix; i++) {
+            if (disjoint(this.contentRegex.get(i), other.contentRegex.get(i))) {
+                return true;
+            }
+        }
+        int suffix = Math.min(this.fixedSuffix(), other.fixedSuffix());
+        for (int i = 1; i <= suffix; i++) {
+            if (disjoint(this.contentRegex.get(this.contentRegex.size() - i), other.contentRegex.get(other.contentRegex.size() - i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean disjoint(@NotNull RegexItem one, @NotNull RegexItem two) {
+        return one.possibleChars().stream().noneMatch(two.possibleChars()::contains);
+    }
+
+    /**
+     * @param text a known text.
+     * @param atStart whether to compare the start (startsWith) or the end (endsWith) of this string.
+     * @return whether this string starts/ends with the text: TRUE or FALSE if known, null if unknown.
+     */
+    @Nullable
+    private java.lang.Boolean matchesAtEnd(@NotNull String text, boolean atStart) {
+        assert contentRegex != null;
+        if (contentRegex.size() < text.length()) {
+            return false;
+        }
+        int fixed = atStart ? fixedPrefix() : fixedSuffix();
+        boolean certain = text.length() <= fixed;
+        for (int i = 0; i < Math.min(fixed, text.length()); i++) {
+            RegexItem item = atStart ? contentRegex.get(i) : contentRegex.get(contentRegex.size() - 1 - i);
+            char expected = atStart ? text.charAt(i) : text.charAt(text.length() - 1 - i);
+            if (!item.possibleChars().contains(expected)) {
+                return false;
+            }
+            if (!(item instanceof RegexChar)) {
+                certain = false;
+            }
+        }
+        return certain ? java.lang.Boolean.TRUE : null;
+    }
+
+    /**
+     * @param result a result of the default string domain.
+     * @return the result in this domain.
+     */
+    @NotNull
+    private static IValue fromDefaultDomain(@NotNull IValue result) {
+        if (result instanceof StringValue string) {
+            return string.getInformation() ? new StringRegexValue(string.getValue()) : new StringRegexValue();
+        }
+        return result;
     }
 
     @Override
     public IValue callMethod(@NotNull String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType) {
+        String exact = exactText();
+        String argument = paramVars == null || paramVars.isEmpty() ? null : knownText(paramVars.getFirst());
+        switch (methodName) {
+            case "parseInt", "parseDouble", "parseBoolean", "valueOf" -> {
+                // static methods: the string is the argument; the semantics of the default string domain
+                List<IValue> arguments = paramVars == null ? new ArrayList<>() : new ArrayList<>(paramVars);
+                StringValue receiver = argument == null ? new StringValue() : new StringValue(argument);
+                return fromDefaultDomain(receiver.callMethod(methodName, arguments, method, expectedType));
+            }
+            default -> {
+                // instance methods
+            }
+        }
+        if (exact != null) {
+            // exact strings: Java's semantics of the default string domain
+            return fromDefaultDomain(new StringValue(exact).callMethod(methodName, paramVars, method, expectedType));
+        }
+        if (!known()) {
+            return Value.valueFactory(expectedType);
+        }
+        assert contentRegex != null;
         switch (methodName) {
             case "length" -> {
-                assert paramVars == null || paramVars.isEmpty();
-                if (unknown || contentRegex == null) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.INT));
+                int min = minLength();
+                int max = contentRegex.size();
+                if (min == max) {
+                    return Value.valueFactory(max);
                 }
-                if ((contentRegex.getLast() instanceof RegexChars chars && chars.canBeEmpty())) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.INT)); // ToDo could return int interval
-                }
-                return Value.valueFactory(contentRegex.size());
-            }
-            case "parseInt" -> {
-                assert paramVars.size() == 1;
-                if (unknown || contentRegex == null) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                }
-                List<Character> possibleChars = new ArrayList<>();
-                for (RegexItem item : contentRegex) {
-                    if (item instanceof RegexChars) {
-                        return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                    } else if (item instanceof RegexChar regexChar) {
-                        possibleChars.add(regexChar.getContent());
+                if (max - min < MAX_LENGTH_SET) {
+                    Set<java.lang.Integer> lengths = new HashSet<>();
+                    for (int i = min; i <= max; i++) {
+                        lengths.add(i);
                     }
+                    return Value.valueFactory(lengths);
                 }
-                int number = Integer.parseInt(possibleChars.toString());
-                return Value.valueFactory(number);
+                return Value.valueFactory(new Type(Type.TypeEnum.INT));
             }
-            case "parseBoolean" -> {
-                assert paramVars.size() == 1;
-                if (unknown || contentRegex == null) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                }
-                List<Character> possibleChars = new ArrayList<>();
-                for (RegexItem item : contentRegex) {
-                    if (item instanceof RegexChars) {
-                        return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                    } else if (item instanceof RegexChar regexChar) {
-                        possibleChars.add(regexChar.getContent());
-                    }
-                }
-                String str = possibleChars.toString().toLowerCase();
-                if (str.equals("true")) {
-                    return Value.valueFactory(true);
-                } else if (str.equals("false")) {
-                    return Value.valueFactory(false);
-                } else {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                }
-            }
-            case "parseDouble" -> {
-                assert paramVars.size() == 1;
-                if (unknown || contentRegex == null) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                }
-                List<Character> possibleChars = new ArrayList<>();
-                for (RegexItem item : contentRegex) {
-                    if (item instanceof RegexChars) {
-                        return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                    } else if (item instanceof RegexChar regexChar) {
-                        possibleChars.add(regexChar.getContent());
-                    }
-                }
-                double number = Double.parseDouble(possibleChars.toString());
-                return Value.valueFactory(number);
-            }
-            case "startsWith" -> {
-                assert paramVars.size() == 1;
-                StringRegexValue other = (StringRegexValue) paramVars.getFirst();
-                if (this.unknown || other.unknown) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                }
-                assert this.contentRegex != null && other.contentRegex != null;
-                if (this.contentRegex.size() < other.contentRegex.size()) {
-                    return Value.valueFactory(false);
-                }
-                boolean unknownMatch = false;
-                for (int i = 0; i < other.contentRegex.size(); i++) {
-                    RegexItem thisItem = this.contentRegex.get(i);
-                    RegexItem otherItem = other.contentRegex.get(i);
-                    if (thisItem instanceof RegexChar thisChar && otherItem instanceof RegexChar otherChar) {
-                        if (thisChar.getContent() == otherChar.getContent()) {
-                            // match
-                        } else {
-                            return Value.valueFactory(false);
-                        }
-                    } else {
-                        unknownMatch = true;
-                    }
-                }
-                if (unknownMatch) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                } else {
+            case "isEmpty" -> {
+                if (contentRegex.isEmpty()) {
                     return Value.valueFactory(true);
                 }
+                return minLength() > 0 ? Value.valueFactory(false) : Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
-            case "equals" -> {
-                assert paramVars.size() == 1;
-                if (paramVars.getFirst() instanceof VoidValue) {
-                    paramVars.set(0, Value.valueFactory(new Type(Type.TypeEnum.STRING)));
+            case "isBlank" -> {
+                boolean allBlank = true;
+                for (RegexItem item : contentRegex) {
+                    boolean anyBlank = item.possibleChars().stream().anyMatch(Character::isWhitespace);
+                    boolean onlyBlank = item.possibleChars().stream().allMatch(Character::isWhitespace);
+                    if (!item.canBeEmpty() && !anyBlank) {
+                        return Value.valueFactory(false);   // a char that is never whitespace
+                    }
+                    allBlank &= onlyBlank;
                 }
-                StringRegexValue other = (StringRegexValue) paramVars.getFirst();
-                if (this.unknown || other.unknown) {
+                return allBlank ? Value.valueFactory(true) : Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+            }
+            case "startsWith", "endsWith" -> {
+                if (argument == null || paramVars.size() != 1) {
                     return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
                 }
-                assert this.contentRegex != null && other.contentRegex != null;
-                if (this.contentRegex.size() != other.contentRegex.size()) {
+                java.lang.Boolean matches = matchesAtEnd(argument, methodName.equals("startsWith"));
+                return matches == null ? Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN)) : Value.valueFactory(matches);
+            }
+            case "contains" -> {
+                if (argument != null
+                        && (contentRegex.size() < argument.length() || argument.chars().anyMatch(c -> !allPossibleChars().contains((char) c)))) {
                     return Value.valueFactory(false);
                 }
-                boolean unknownMatch = false;
-                for (int i = 0; i < other.contentRegex.size(); i++) {
-                    RegexItem thisItem = this.contentRegex.get(i);
-                    RegexItem otherItem = other.contentRegex.get(i);
-                    if (thisItem instanceof RegexChar thisChar && otherItem instanceof RegexChar otherChar) {
-                        if (thisChar.getContent() == otherChar.getContent()) {
-                            // match
-                        } else {
-                            return Value.valueFactory(false);
-                        }
-                    } else {
-                        unknownMatch = true;
-                    }
-                }
-                if (unknownMatch) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                } else {
-                    return Value.valueFactory(true);
-                }
+                return argument != null && argument.isEmpty() ? Value.valueFactory(true) : Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
-            case "toUpperCase" -> {
-                if (unknown) {
-                    return new StringRegexValue(null, true);
+            case "indexOf", "lastIndexOf" -> {
+                if (argument != null && paramVars.size() == 1 && argument.length() == 1 && !allPossibleChars().contains(argument.charAt(0))) {
+                    return Value.valueFactory(-1);
                 }
-                if (contentRegex == null) {
-                    return new StringRegexValue(null, false);
+                return Value.valueFactory(new Type(Type.TypeEnum.INT));
+            }
+            case "equals", "contentEquals" -> {
+                IValue other = paramVars.getFirst();
+                if (other instanceof StringRegexValue otherString && otherString.known() && certainlyDifferent(otherString)) {
+                    return Value.valueFactory(false);
                 }
+                if (other instanceof NullValue || other instanceof INumberValue || other instanceof BooleanValue
+                        || (other instanceof StringRegexValue otherString && !otherString.unknown && otherString.contentRegex == null)) {
+                    return Value.valueFactory(false);
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+            }
+            case "charAt" -> {
+                if (paramVars.getFirst() instanceof INumberValue index && index.getInformation() && index.getValue() >= 0
+                        && index.getValue() < fixedPrefix() && contentRegex.get((int) index.getValue()) instanceof RegexChar regexChar) {
+                    return Value.valueFactory(regexChar.getContent());
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.CHAR));
+            }
+            case "toUpperCase", "toLowerCase" -> {
+                boolean upper = methodName.equals("toUpperCase");
                 List<RegexItem> newContentRegex = new ArrayList<>();
                 for (RegexItem item : contentRegex) {
                     if (item instanceof RegexChar regexChar) {
-                        newContentRegex.add(new RegexChar(Character.toUpperCase(regexChar.getContent())));
+                        char c = regexChar.getContent();
+                        newContentRegex.add(new RegexChar(upper ? Character.toUpperCase(c) : Character.toLowerCase(c)));
                     } else if (item instanceof RegexChars regexChars) {
-                        List<Character> upperChars = new ArrayList<>();
+                        List<Character> converted = new ArrayList<>();
                         for (Character c : regexChars.getContent()) {
-                            if (c != null) {
-                                upperChars.add(Character.toUpperCase(c));
-                            } else {
-                                upperChars.add(null);
-                            }
+                            converted.add(c == null ? null : upper ? Character.toUpperCase(c) : Character.toLowerCase(c));
                         }
-                        newContentRegex.add(new RegexChars(upperChars));
+                        newContentRegex.add(new RegexChars(converted));
                     }
                 }
                 return new StringRegexValue(newContentRegex, false);
             }
-            case "isBlank" -> { // all whitespace or empty or null
-                if (unknown) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                }
-                if (contentRegex == null) {
-                    return Value.valueFactory(true);
-                }
-                boolean unknownMatch = false;
-                for (RegexItem item : contentRegex) {
-                    if (item instanceof RegexChar regexChar) {
-                        if (!Character.isWhitespace(regexChar.getContent())) {
-                            return Value.valueFactory(false);
-                        }
-                    } else if (item instanceof RegexChars regexChars) {
-                        for (Character c : regexChars.getContent()) {
-                            if (c == null || !Character.isWhitespace(c)) {
-                                unknownMatch = true;
-                            }
-                        }
-                    }
-                }
-                if (unknownMatch) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                } else {
-                    return Value.valueFactory(true);
-                }
-            }
-            case "indexOf" -> { // Returns the index within this string of the first occurrence of the specified character. -1 if not found.
-                if (unknown) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.INT));
-                }
-                if (contentRegex == null) {
-                    return Value.valueFactory(-1);
-                }
-                boolean unknownMatch = false;
-                for (RegexItem item : contentRegex) {
-                    if (item instanceof RegexChar regexChar) {
-                        if (!Character.isWhitespace(regexChar.getContent())) {
-                            return Value.valueFactory(false);
-                        }
-                    } else if (item instanceof RegexChars regexChars) {
-                        for (Character c : regexChars.getContent()) {
-                            if (c == null || !Character.isWhitespace(c)) {
-                                unknownMatch = true;
-                            }
-                        }
-                    }
-                }
-                if (unknownMatch) {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                } else {
-                    return Value.valueFactory(true);
-                }
-            }
-            case "substring" -> {   // (int begin) or (int begin, int end)
-                assert paramVars != null && (paramVars.size() == 1 || paramVars.size() == 2);
-                if (unknown) {
-                    return new StringRegexValue(null, true);
-                }
-                if (contentRegex == null) {
-                    return new StringRegexValue(null, false);
-                }
-                int begin = (int) ((INumberValue) paramVars.get(0)).getValue();
-                int end = contentRegex.size();
-                if (paramVars.size() == 2) {
-                    end = (int) ((INumberValue) paramVars.get(1)).getValue();
-                }
-                begin = Math.clamp(begin, 0, contentRegex.size());
-                end = Math.clamp(end, begin, contentRegex.size());
-                List<RegexItem> sub = new ArrayList<>();
-                for (int i = begin; i < end; i++) {
-                    sub.add(contentRegex.get(i));
-                }
-                return new StringRegexValue(sub, false);
+            case "toString", "intern" -> {
+                return copy();
             }
             default -> {
                 return Value.valueFactory(expectedType);
@@ -339,56 +365,63 @@ public class StringRegexValue extends JavaObject implements IStringValue {
         throw new UnsupportedOperationException("Access field not supported in StringRegexValue");
     }
 
+    /**
+     * @param value an operand of a string concatenation.
+     * @return its positions, or null if unknown.
+     */
+    @Nullable
+    private static List<RegexItem> concatenationOperand(@NotNull IValue value) {
+        if (value instanceof StringRegexValue string) {
+            if (string.unknown) {
+                return null;
+            }
+            return string.contentRegex == null ? toRegex("null") : string.contentRegex;
+        }
+        if (value instanceof NullValue) {
+            return toRegex("null");
+        }
+        if (value instanceof INumberValue number && !(value instanceof ICharValue)) {
+            return number.getInformation() ? toRegex(Value.numberToJavaString(number)) : null;
+        }
+        if (value instanceof BooleanValue bool) {
+            return bool.getInformation() ? toRegex(Boolean.toString(bool.getValue())) : null;
+        }
+        String text = knownText(value);
+        return text == null ? null : toRegex(text);
+    }
+
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (other instanceof VoidValue) {
-            return new StringRegexValue();
-        }
-        if (operator.equals("+") && other instanceof INumberValue inumbervalue) {
-            if (this.unknown || !inumbervalue.getInformation()) {
-                this.unknown = true;
-                return new StringRegexValue(null, true);
-            }
-            assert this.contentRegex != null;
-            List<RegexItem> newContentRegex = new ArrayList<>(contentRegex);
-            appendAtPos(newContentRegex, doubleToRegex(inumbervalue.getValue()), contentRegex.size() - 1);
-            for (int i = contentRegex.size() - 1; i >= 0; i--) {
-                if (newContentRegex.get(i) instanceof RegexChars chars && chars.canBeEmpty()) {
-                    appendAtPos(newContentRegex, doubleToRegex(inumbervalue.getValue()), i);
-                } else {
-                    break;
+        switch (operator) {
+            case "+" -> {
+                List<RegexItem> left = concatenationOperand(this);
+                List<RegexItem> right = concatenationOperand(other);
+                if (left == null || right == null) {
+                    return new StringRegexValue();
                 }
+                List<RegexItem> result = new ArrayList<>(left);     // items are immutable: sharing is fine
+                result.addAll(right);
+                return new StringRegexValue(result, false);
             }
-            return new StringRegexValue(newContentRegex, false);
-        } else if (operator.equals("+") && other instanceof StringRegexValue stringValue) {
-            if (this.unknown || stringValue.unknown) {
-                this.unknown = true;
-                return new StringRegexValue(null, true);
-            }
-            if (this.contentRegex == null && stringValue.contentRegex == null) {
-                return new StringRegexValue(null, false);
-            } else if (this.contentRegex == null || stringValue.contentRegex == null) {
-                return new StringRegexValue(null, true);
-            }
-            // put at the end of each possible list end (without empty chars)
-            List<RegexItem> newContentRegex = new ArrayList<>(contentRegex);
-            appendAtPos(newContentRegex, stringValue.contentRegex, contentRegex.size() - 1);
-            for (int i = contentRegex.size() - 1; i >= 0; i--) {
-                if (newContentRegex.get(i) instanceof RegexChars chars && chars.canBeEmpty()) {
-                    appendAtPos(newContentRegex, stringValue.contentRegex, i);
-                } else {
-                    break;
+            case "==", "!=" -> {
+                boolean otherIsNull = other instanceof NullValue || (other instanceof StringRegexValue s && !s.unknown && s.contentRegex == null);
+                java.lang.Boolean equal = null;
+                if (!unknown && otherIsNull) {
+                    equal = contentRegex == null;
+                } else if (known() && other instanceof StringRegexValue otherString && otherString.known() && certainlyDifferent(otherString)) {
+                    equal = false;      // reference comparison: different contents are different objects
+                } else if (known() && other instanceof StringRegexValue otherString && !otherString.unknown && otherString.contentRegex == null) {
+                    equal = false;
                 }
+                if (equal == null) {
+                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+                }
+                return Value.valueFactory(operator.equals("==") == equal);
             }
-            return new StringRegexValue(newContentRegex, false);
-        } else if (operator.equals("==") && other instanceof NullValue) {
-            if (!unknown) {
-                return Value.valueFactory(this.contentRegex == null);
-            } else {
-                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+            default -> {
+                return new VoidValue();
             }
         }
-        return new VoidValue();
     }
 
     @NotNull
@@ -406,46 +439,44 @@ public class StringRegexValue extends JavaObject implements IStringValue {
     }
 
     @Override
+    public void merge(@NotNull IValue other, Set<JavaObject> visited) {
+        // joins of control flow call this variant: without the override the field-only merge of JavaObject was used
+        merge(other);
+    }
+
+    @Override
     public void merge(@NotNull IValue other) {
-        if (other instanceof VoidValue || other instanceof IJavaObject) {
-            contentRegex = new ArrayList<>();
-            unknown = true;
+        boolean otherIsNull = other instanceof NullValue
+                || (other instanceof IJavaObject javaObject && !(other instanceof StringRegexValue) && javaObject.isNull());
+        if (unknown) {
             return;
         }
-        if (other instanceof NullValue) {
-            if (contentRegex == null) {
-                // keep null
-            } else {
-                this.unknown = true;
+        if (otherIsNull) {
+            if (contentRegex != null) {
+                setToUnknown();     // null or a string cannot be represented
             }
             return;
         }
-        assert other instanceof StringRegexValue;
-        StringRegexValue otherString = (StringRegexValue) other;
+        if (!(other instanceof StringRegexValue otherString) || otherString.unknown) {     // e.g. VoidValue: unknown string
+            setToUnknown();
+            return;
+        }
+        if (this.contentRegex == null && otherString.contentRegex == null) {
+            return;
+        }
         if (this.contentRegex == null || otherString.contentRegex == null) {
-            this.contentRegex = null;
+            setToUnknown();
             return;
         }
-        if (this.unknown || otherString.unknown) {
-            this.unknown = true;
-            return;
-        }
+        // position-wise: positions only one string has may be absent
+        List<RegexItem> merged = new ArrayList<>();
         int maxLength = Math.max(this.contentRegex.size(), otherString.contentRegex.size());
-        int minLength = Math.min(this.contentRegex.size(), otherString.contentRegex.size());
-        for (int i = 0; i < minLength; i++) {
-            this.contentRegex.get(i).merge(otherString.contentRegex.get(i));
+        for (int i = 0; i < maxLength; i++) {
+            RegexItem mine = i < this.contentRegex.size() ? this.contentRegex.get(i) : null;
+            RegexItem theirs = i < otherString.contentRegex.size() ? otherString.contentRegex.get(i) : null;
+            merged.add(mine == null ? theirs.merge(null) : mine.merge(theirs));
         }
-        if (this.contentRegex.size() < otherString.contentRegex.size()) {
-            for (int i = minLength; i < maxLength; i++) {
-                RegexItem otherRegx = otherString.contentRegex.get(i);
-                otherRegx.merge(null);
-                this.contentRegex.add(otherRegx);
-            }
-        } else {
-            for (int i = minLength; i < maxLength; i++) {
-                this.contentRegex.get(i).merge(null);
-            }
-        }
+        this.contentRegex = merged;
     }
 
     @Override
@@ -470,14 +501,9 @@ public class StringRegexValue extends JavaObject implements IStringValue {
         unknown = false;
     }
 
-    @NotNull
-    private List<RegexItem> doubleToRegex(double value) {
-        List<RegexItem> regexList = new ArrayList<>();
-        String str = Double.toString(value);
-        for (char c : str.toCharArray()) {
-            regexList.add(new RegexChar(c));
-        }
-        return regexList;
+    @Override
+    public boolean isNull() {
+        return !unknown && contentRegex == null;
     }
 
     /**
@@ -491,7 +517,7 @@ public class StringRegexValue extends JavaObject implements IStringValue {
             return true; // null is a definite value
         }
         for (RegexItem item : contentRegex) {
-            if (item instanceof RegexChars) {
+            if (!(item instanceof RegexChar)) {
                 return false;
             }
         }
@@ -508,9 +534,7 @@ public class StringRegexValue extends JavaObject implements IStringValue {
         }
         StringBuilder sb = new StringBuilder();
         for (RegexItem item : contentRegex) {
-            if (item instanceof RegexChar regexChar) {
-                sb.append(regexChar.getContent());
-            }
+            sb.append(((RegexChar) item).getContent());
         }
         return sb.toString();
     }

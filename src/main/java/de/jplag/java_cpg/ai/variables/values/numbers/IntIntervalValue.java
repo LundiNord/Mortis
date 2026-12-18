@@ -5,6 +5,7 @@ import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 
 import de.jplag.java_cpg.ai.variables.Type;
+import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
@@ -53,13 +54,30 @@ public class IntIntervalValue extends Value implements INumberValue, IIntNumber 
      */
     public IntIntervalValue(@NotNull Set<Integer> possibleValues) {
         super(new Type(Type.TypeEnum.INT));
-        java.util.List<Integer> values = possibleValues.stream().toList();
-        interval = new IntInterval(values.getFirst(), values.getLast());
+        if (possibleValues.isEmpty()) {
+            interval = new IntInterval();
+        } else {
+            interval = new IntInterval(java.util.Collections.min(possibleValues), java.util.Collections.max(possibleValues));
+        }
     }
 
     private IntIntervalValue(IntInterval interval) {
         super(new Type(Type.TypeEnum.INT));
         this.interval = interval;
+    }
+
+    /**
+     * @return the lower bound of the possible values.
+     */
+    public int getLowerBound() {
+        return interval.getLowerBound();
+    }
+
+    /**
+     * @return the upper bound of the possible values.
+     */
+    public int getUpperBound() {
+        return interval.getUpperBound();
     }
 
     @Override
@@ -72,83 +90,123 @@ public class IntIntervalValue extends Value implements INumberValue, IIntNumber 
         return interval.getValue();
     }
 
+    /**
+     * @return this value as an exact or unknown {@link IntValue}, to evaluate operations with Java's semantics.
+     */
+    @NotNull
+    private IntValue toIntValue() {
+        return getInformation() ? new IntValue((int) getValue()) : new IntValue();
+    }
+
+    /**
+     * @param result the result of an operation of {@link IntValue}s.
+     * @return the result in the interval domain.
+     */
+    @NotNull
+    private static IValue toIntervalDomain(@NotNull IValue result) {
+        if (result instanceof IntValue intValue) {
+            return intValue.getInformation() ? new IntIntervalValue((int) intValue.getValue()) : new IntIntervalValue();
+        }
+        return result;
+    }
+
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (!(other instanceof INumberValue)) {
-            other = new IntIntervalValue();
+        if (other instanceof ICharValue character) {   // binary numeric promotion: char to int
+            other = character.getInformation() ? new IntIntervalValue((int) character.getValue())
+                    : new IntIntervalValue(Character.MIN_VALUE, Character.MAX_VALUE);
         }
-        if (other instanceof IFloatNumber || other instanceof ICharValue) {    // This could be better
-            INumberValue number = (INumberValue) other;
-            if (number.getInformation() && number.getValue() == (int) number.getValue()) {
-                other = new IntIntervalValue((int) number.getValue());
-            } else {
-                other = new IntIntervalValue();
-            }
+        boolean shift = operator.equals("<<") || operator.equals(">>") || operator.equals(">>>");
+        if (!shift && other instanceof ILongNumber) {   // int op long is a long operation
+            return Value.toLongDomain(this).binaryOperation(operator, other);
         }
-        IntIntervalValue otherValue = (IntIntervalValue) other;
+        if (!(other instanceof IntIntervalValue otherValue)) {
+            // strings, doubles, longs, unknown values: exact Java semantics of IntValue (unknown if this is not exact)
+            return toIntervalDomain(toIntValue().binaryOperation(operator, other));
+        }
+        if (this.getInformation() && otherValue.getInformation()) {
+            return toIntervalDomain(toIntValue().binaryOperation(operator, otherValue.toIntValue()));
+        }
+        IntInterval a = this.interval;
+        IntInterval b = otherValue.interval;
         switch (operator) {
             case "+" -> {
-                IntInterval newInterval = this.interval.copy().plus(otherValue.interval);
-                return new IntIntervalValue(newInterval);
+                return new IntIntervalValue(a.copy().plus(b));
             }
             case "-" -> {
-                IntInterval newInterval = this.interval.copy().minus(otherValue.interval);
-                return new IntIntervalValue(newInterval);
-            }
-            case "<" -> {
-                return this.interval.copy().smaller(otherValue.interval);
-            }
-            case ">" -> {
-                return this.interval.copy().bigger(otherValue.interval);
-            }
-            case "<=" -> {
-                return this.interval.copy().smallerEqual(otherValue.interval);
-            }
-            case ">=" -> {
-                return this.interval.copy().biggerEqual(otherValue.interval);
-            }
-            case "==" -> {
-                return this.interval.copy().equal(otherValue.interval);
-            }
-            case "!=" -> {
-                return this.interval.copy().notEqual(otherValue.interval);
+                return new IntIntervalValue(a.copy().minus(b));
             }
             case "*" -> {
-                IntInterval newInterval = this.interval.copy().times(otherValue.interval);
-                return new IntIntervalValue(newInterval);
+                return new IntIntervalValue(a.copy().times(b));
             }
             case "/" -> {
-                IntInterval newInterval = this.interval.copy().divided(otherValue.interval);
-                return new IntIntervalValue(newInterval);
+                return new IntIntervalValue(a.copy().divided(b));
+            }
+            case "%" -> {
+                return new IntIntervalValue(a.remainder(b));
+            }
+            case "<" -> {
+                return a.smaller(b);
+            }
+            case ">" -> {
+                return a.bigger(b);
+            }
+            case "<=" -> {
+                return a.smallerEqual(b);
+            }
+            case ">=" -> {
+                return a.biggerEqual(b);
+            }
+            case "==" -> {
+                return a.equal(b);
+            }
+            case "!=" -> {
+                return a.notEqual(b);
+            }
+            case "max" -> {
+                return new IntIntervalValue(Math.max(a.getLowerBound(), b.getLowerBound()), Math.max(a.getUpperBound(), b.getUpperBound()));
+            }
+            case "min" -> {
+                return new IntIntervalValue(Math.min(a.getLowerBound(), b.getLowerBound()), Math.min(a.getUpperBound(), b.getUpperBound()));
+            }
+            case "compareTo" -> {
+                BooleanValue smaller = a.smaller(b);
+                BooleanValue bigger = a.bigger(b);
+                int lo = smaller.getInformation() && !smaller.getValue() ? 0 : -1;
+                int hi = bigger.getInformation() && !bigger.getValue() ? 0 : 1;
+                return new IntIntervalValue(lo, hi);
             }
             default -> {
-                return new VoidValue();
+                // bitwise operators, shifts, pow, ...: the type of the result as in Java, no information
+                return toIntervalDomain(new IntValue().binaryOperation(operator, new IntValue()));
             }
         }
     }
 
     @Override
-
     public IValue unaryOperation(@NotNull String operator) {
         switch (operator) {
             case "++" -> {
-                this.interval.plusPlus();
-                return this.copy();
+                return new IntIntervalValue(this.interval.copy().plusPlus());
             }
             case "--" -> {
-                this.interval.minusMinus();
-                return this.copy();
+                return new IntIntervalValue(this.interval.copy().minusMinus());
             }
             case "-" -> {
-                IntInterval newInterval = this.interval.copy().unaryMinus();
-                return new IntIntervalValue(newInterval);
+                return new IntIntervalValue(this.interval.copy().unaryMinus());
+            }
+            case "+" -> {
+                return copy();
             }
             case "abs" -> {
-                IntInterval newInterval = this.interval.copy().abs();
-                return new IntIntervalValue(newInterval);
+                return new IntIntervalValue(this.interval.copy().abs());
+            }
+            case "~" -> {   // ~x == -x - 1 is decreasing
+                return new IntIntervalValue(~interval.getUpperBound(), ~interval.getLowerBound());
             }
             default -> {
-                return new VoidValue();
+                // toString, math functions, ...: Java's semantics of IntValue
+                return toIntervalDomain(toIntValue().unaryOperation(operator));
             }
         }
     }
@@ -171,8 +229,13 @@ public class IntIntervalValue extends Value implements INumberValue, IIntNumber 
                 other = new IntIntervalValue();
             }
         }
-        assert other instanceof IntIntervalValue : "Cannot merge " + this.getClass() + " with " + other.getClass();
-        this.interval.merge(((IntIntervalValue) other).interval);
+        if (other instanceof IntIntervalValue otherInterval) {
+            this.interval.merge(otherInterval.interval);
+        } else if (other instanceof INumberValue number && number.getInformation()) {
+            this.interval.merge(new IntInterval((int) number.getValue()));
+        } else {
+            this.interval.setToUnknown();
+        }
     }
 
     @Override

@@ -43,7 +43,7 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
      */
     public JavaLengthArray(Type innerType, @NotNull INumberValue length) {
         super(new Type(Type.TypeEnum.ARRAY, innerType));
-        this.length = length;
+        this.length = (INumberValue) length.copy();
         this.innerType = Objects.requireNonNullElse(innerType, new Type(Type.TypeEnum.UNKNOWN));
     }
 
@@ -68,7 +68,7 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
             return new VoidValue();
         }
         return switch (innerType.getTypeEnum()) {
-            case INT -> Value.valueFactory(new Type(Type.TypeEnum.INT));
+            case INT, LONG -> Value.valueFactory(new Type(innerType.getTypeEnum()));
             case BOOLEAN -> new BooleanValue();
             case STRING -> Value.valueFactory(new Type(Type.TypeEnum.STRING));
             case OBJECT -> new JavaObject(innerType);
@@ -87,71 +87,63 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
 
     @Override
     public IValue callMethod(@NotNull String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType) {
+        if (length == null) {   // a null array: Java throws, the state afterwards does not matter
+            length = Value.getNewIntValue();
+        }
         switch (methodName) {
             case "toString" -> {
                 assert paramVars == null || paramVars.isEmpty();
                 return Value.getNewStringValue();
             }
-            case "add" -> {
-                if (paramVars.size() == 1) {
-                    length.unaryOperation("++");
-                } else if (paramVars.size() == 2) { // index, element
-                    // do nothing, length stays the same
-                } else {
-                    throw new UnsupportedOperationException("add with " + paramVars.size() + " parameters is not supported");
+            case "add", "addLast", "addFirst", "push", "offer", "offerLast", "offerFirst" -> {
+                if (paramVars.size() != 1 && !(methodName.equals("add") && paramVars.size() == 2)) {
+                    throw new UnsupportedOperationException(methodName + " with " + paramVars.size() + " parameters is not supported");
                 }
-                return new VoidValue();
+                // add(E), add(int index, E) and all stack/queue insertions add one element
+                length = (INumberValue) length.unaryOperation("++");
+                return switch (methodName) {
+                    case "add" -> paramVars.size() == 1 ? Value.valueFactory(true) : new VoidValue();
+                    case "offer", "offerLast", "offerFirst" -> Value.valueFactory(true);
+                    case "push" -> paramVars.getFirst();
+                    default -> new VoidValue();
+                };
             }
-            case "stream" -> {
+            case "stream", "toArray", "collect", "toList", "boxed", "sorted" -> {
+                // a new array or stream with the same number of elements
+                return new JavaLengthArray(innerType, (INumberValue) length.copy());
+            }
+            case "size", "count" -> {
                 assert paramVars == null || paramVars.isEmpty();
-                return this;
+                return this.length.copy();
             }
-            case "size" -> {
-                assert paramVars == null || paramVars.isEmpty();
-                return this.length;
+            case "map", "mapToInt", "mapToDouble", "mapToObj" -> {
+                return new JavaLengthArray(new Type(Type.TypeEnum.UNKNOWN), (INumberValue) length.copy());
             }
-            case "map" -> {
-                // ToDo
-                return this;
+            case "filter", "distinct" -> {
+                return new JavaLengthArray(innerType);
             }
-            case "max" -> {
-                return arrayAccess((INumberValue) Value.valueFactory(1));
+            case "max", "min", "getLast", "getFirst", "findFirst", "findAny", "peek", "element", "peekFirst", "peekLast", "get", "elementAt" -> {
+                return arrayAccess((INumberValue) Value.valueFactory(new Type(Type.TypeEnum.INT)));
             }
             case "indexOf", "lastIndexOf" -> {
                 assert paramVars.size() == 1;
                 return Value.valueFactory(new Type(Type.TypeEnum.INT));
             }
-            case "remove" -> {
-                assert paramVars == null || paramVars.size() == 1 || paramVars.isEmpty();
-                // information lost
-                length.setToUnknown();
-                return new VoidValue();
-            }
-            case "get", "elementAt" -> {
-                assert paramVars.size() == 1;
-                if (paramVars.getFirst() instanceof VoidValue) {
-                    paramVars.set(0, Value.getNewIntValue());
-                }
-                assert paramVars.getFirst() instanceof INumberValue : "Parameter for get/elementAt must be a number value but was "
-                        + paramVars.getFirst().getClass();
-                return arrayAccess((INumberValue) paramVars.getFirst());
-            }
-            case "contains" -> {
+            case "contains", "containsAll" -> {
                 assert paramVars.size() == 1;
                 return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
-            case "getLast", "findFirst", "findAny" -> {
+            case "removeLast", "removeFirst", "pop", "poll", "pollFirst", "pollLast" -> {
                 assert paramVars == null || paramVars.isEmpty();
-                return arrayAccess((INumberValue) Value.valueFactory(1));
+                if (length.getInformation() && length.getValue() > 0) {
+                    this.length = (INumberValue) this.length.unaryOperation("--");
+                } else if (!(length.getInformation() && length.getValue() == 0 && methodName.startsWith("poll"))) {
+                    this.length = Value.getNewIntValue();   // poll of an empty queue returns null and changes nothing
+                }
+                return arrayAccess((INumberValue) Value.valueFactory(new Type(Type.TypeEnum.INT)));
             }
-            case "removeLast", "removeFirst" -> {
-                assert paramVars == null || paramVars.isEmpty();
-                this.length.unaryOperation("--");
-                return new VoidValue();
-            }
-            case "addLast" -> {
-                assert paramVars.size() == 1;
-                this.length.unaryOperation("++");
+            case "clear" -> {
+                this.length = (INumberValue) Value.valueFactory(0);
                 return new VoidValue();
             }
             case "isEmpty" -> {
@@ -161,7 +153,13 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
                 }
                 return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
+            case "set", "sort", "equals", "hashCode", "subList", "iterator", "listIterator", "forEach", "anyMatch", "allMatch", "noneMatch", "sum", "average", "hasNext", "next" -> {
+                // the number of elements does not change
+                return Value.valueFactory(expectedType);
+            }
             default -> {
+                // e.g. remove, removeIf, removeAll, retainAll, addAll: the number of elements is not known afterwards
+                this.length = Value.getNewIntValue();
                 return Value.valueFactory(expectedType);
             }
         }
@@ -171,7 +169,7 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
     public IValue accessField(@NotNull String fieldName, @NotNull Type expectedType) {
         switch (fieldName) {
             case "length" -> {
-                return this.length;
+                return this.length == null ? Value.getNewIntValue() : this.length.copy();
             }
             default -> {
                 return Value.valueFactory(expectedType);
@@ -192,28 +190,48 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
     @NotNull
     @Override
     public JavaObject copy(Map<JavaObject, JavaObject> copiedObjects) {
-        return copy();
+        if (copiedObjects.get(this) instanceof JavaLengthArray alreadyCopied) {    // keep aliasing between variables
+            return alreadyCopied;
+        }
+        JavaObject copy = copy();
+        copiedObjects.put(this, copy);
+        return copy;
+    }
+
+    @Override
+    public void merge(@NotNull IValue other, Set<JavaObject> visited) {
+        // joins of control flow call this variant: without the override the field-only merge of JavaObject was used
+        merge(other);
     }
 
     @Override
     public void merge(@NotNull IValue other) {
-        if (other instanceof VoidValue) {
-            other = new JavaLengthArray(this.innerType);
+        if (!(other instanceof JavaLengthArray otherArray)) {   // e.g. unknown or null
+            this.length = Value.getNewIntValue();
+            return;
         }
-        assert other instanceof JavaLengthArray : "Can only merge with another JavaLengthArray but got " + other.getClass();
-        final JavaLengthArray otherArray = (JavaLengthArray) other;
         if (this.innerType.getTypeEnum() == Type.TypeEnum.UNKNOWN) {
             this.innerType = otherArray.innerType;
         }
-        if (otherArray.innerType.getTypeEnum() != Type.TypeEnum.UNKNOWN) {
-            assert Objects.equals(this.innerType, otherArray.innerType) : "Cannot merge arrays of different inner types: " + this.innerType + " and "
-                    + ((JavaLengthArray) other).innerType;
-        }
         if (this.length == null || otherArray.length == null) {
-            this.length = null;
+            this.length = Value.getNewIntValue();
         } else {
-            this.length.merge(otherArray.length);
+            INumberValue merged = (INumberValue) this.length.copy();    // the length object may be shared
+            merged.merge(otherArray.length);
+            this.length = merged;
         }
+    }
+
+    @Override
+    protected boolean canAssignFrom() {
+        return true;
+    }
+
+    @Override
+    protected void assignFrom(@NotNull JavaObject other, @NotNull Map<JavaObject, JavaObject> mapping) {
+        JavaLengthArray otherArray = (JavaLengthArray) other;
+        this.innerType = otherArray.innerType;
+        this.length = otherArray.length == null ? null : (INumberValue) otherArray.length.copy();
     }
 
     @Override

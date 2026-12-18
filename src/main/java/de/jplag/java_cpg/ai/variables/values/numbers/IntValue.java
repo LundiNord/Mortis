@@ -105,130 +105,71 @@ public class IntValue extends Value implements INumberValue, IIntNumber {
 
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (other instanceof IStringValue) {
-            return other.binaryOperation(operator, this);
+        if (other instanceof IStringValue) {    // string concatenation: keep the operand order
+            IValue thisString = information ? Value.valueFactory(Integer.toString(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            return thisString.binaryOperation(operator, other);
+        }
+        if (other instanceof INumberValue otherFloat && other.getType().getTypeEnum() == Type.TypeEnum.FLOAT) {
+            // binary numeric promotion: int op double is evaluated as double op double
+            IValue thisFloat = information ? Value.valueFactory((double) value) : Value.valueFactory(new Type(Type.TypeEnum.FLOAT));
+            return thisFloat.binaryOperation(operator, otherFloat);
+        }
+        boolean shift = operator.equals("<<") || operator.equals(">>") || operator.equals(">>>");
+        if (!shift && other instanceof ILongNumber otherLong) {
+            // binary numeric promotion: int op long is evaluated as long op long
+            return Value.toLongDomain(this).binaryOperation(operator, otherLong);
         }
         if (!(other instanceof INumberValue)) {
             other = new IntValue();
         }
         INumberValue otherNumber = (INumberValue) other;
+        boolean known = information && otherNumber.getInformation();
+        int otherValue = !known ? 0 : other instanceof ILongNumber otherLong ? (int) otherLong.getLongValue() : (int) otherNumber.getValue();
         switch (operator) {
-            case "+" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value + otherNumber.getValue());
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "<" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new BooleanValue(this.value < otherNumber.getValue());
-                } else {
+            case "<", ">", "<=", ">=", "==", "!=" -> {
+                if (!known) {
                     return new BooleanValue();
                 }
+                return new BooleanValue(switch (operator) {
+                    case "<" -> value < otherValue;
+                    case ">" -> value > otherValue;
+                    case "<=" -> value <= otherValue;
+                    case ">=" -> value >= otherValue;
+                    case "==" -> value == otherValue;
+                    default -> value != otherValue;
+                });
             }
-            case ">" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new BooleanValue(this.value > otherNumber.getValue());
-                } else {
-                    return new BooleanValue();
+            case "pow" -> {     // Math.pow always returns a double
+                if (!known) {
+                    return Value.valueFactory(new Type(Type.TypeEnum.FLOAT));
                 }
+                return Value.valueFactory(Math.pow(value, otherValue));
             }
-            case "-" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value - otherNumber.getValue());
-                } else {
+            case "compareTo" -> {
+                return known ? new IntValue(Integer.compare(value, otherValue)) : new IntValue();
+            }
+            case "+", "-", "*", "/", "%", "max", "min", "&", "|", "^", "<<", ">>", ">>>" -> {
+                if (!known) {
                     return new IntValue();
                 }
-            }
-            case "!=" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new BooleanValue(this.value != otherNumber.getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "==" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new BooleanValue(this.value == otherNumber.getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "*" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value * otherNumber.getValue());
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "/" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value / otherNumber.getValue());
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "<=" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new BooleanValue(this.value <= otherNumber.getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case ">=" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new BooleanValue(this.value >= otherNumber.getValue());
-                } else {
-                    return new BooleanValue();
-                }
-            }
-            case "max" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(Math.max(this.value, otherNumber.getValue()));
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "min" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(Math.min(this.value, otherNumber.getValue()));
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "%" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value % otherNumber.getValue());
-                } else {
-                    return new IntValue();
-                }
-            }
-            case ">>" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value >> (int) otherNumber.getValue());
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "<<" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value << (int) otherNumber.getValue());
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "pow" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue((int) Math.pow(this.value, otherNumber.getValue()));
-                } else {
-                    return new IntValue();
-                }
-            }
-            case "^" -> {
-                if (information && otherNumber.getInformation()) {
-                    return new IntValue(this.value ^ (int) otherNumber.getValue());
-                } else {
+                try {
+                    return new IntValue(switch (operator) {
+                        // Java int arithmetic wraps around on overflow
+                        case "+" -> value + otherValue;
+                        case "-" -> value - otherValue;
+                        case "*" -> value * otherValue;
+                        case "/" -> value / otherValue;     // division by zero -> ArithmeticException -> unknown
+                        case "%" -> value % otherValue;
+                        case "max" -> Math.max(value, otherValue);
+                        case "min" -> Math.min(value, otherValue);
+                        case "&" -> value & otherValue;
+                        case "|" -> value | otherValue;
+                        case "^" -> value ^ otherValue;
+                        case "<<" -> value << otherValue;
+                        case ">>" -> value >> otherValue;
+                        default -> value >>> otherValue;
+                    });
+                } catch (ArithmeticException e) {
                     return new IntValue();
                 }
             }
@@ -241,26 +182,26 @@ public class IntValue extends Value implements INumberValue, IIntNumber {
     @Impure
     public IValue unaryOperation(@NotNull String operator) {
         switch (operator) {
+            case "toString" -> {
+                return information ? Value.valueFactory(Integer.toString(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            }
             case "++" -> {
                 if (information) {
-                    this.value += 1;
-                    return new IntValue(this.value);
+                    return new IntValue(this.value + 1);
                 } else {
                     return new IntValue();
                 }
             }
             case "--" -> {
                 if (information) {
-                    this.value -= 1;
-                    return new IntValue(this.value);
+                    return new IntValue(this.value - 1);
                 } else {
                     return new IntValue();
                 }
             }
             case "-" -> {
                 if (information) {
-                    this.value = -this.value;
-                    return new IntValue(this.value);
+                    return new IntValue(-this.value);
                 } else {
                     return new IntValue();
                 }
@@ -299,6 +240,17 @@ public class IntValue extends Value implements INumberValue, IIntNumber {
                 } else {
                     return new IntValue();
                 }
+            }
+            case "round", "~" -> {
+                if (!information) {
+                    return new IntValue();
+                }
+                return new IntValue(operator.equals("~") ? ~value : value);
+            }
+            case "cos", "tan", "exp", "log", "log10", "cbrt", "signum", "toRadians", "toDegrees", "rint" -> {
+                // Math functions take a double: promote
+                IValue thisFloat = information ? Value.valueFactory((double) value) : Value.valueFactory(new Type(Type.TypeEnum.FLOAT));
+                return thisFloat.unaryOperation(operator);
             }
             default -> throw new UnsupportedOperationException("Unary operation " + operator + " not supported for " + getType());
         }

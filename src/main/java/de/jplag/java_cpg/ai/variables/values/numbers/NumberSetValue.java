@@ -1,10 +1,10 @@
 package de.jplag.java_cpg.ai.variables.values.numbers;
 
-import java.util.Iterator;
 import java.util.TreeSet;
 
 import org.checkerframework.dataflow.qual.Impure;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.values.BooleanValue;
@@ -13,7 +13,6 @@ import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
 import de.jplag.java_cpg.ai.variables.values.chars.ICharValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.helpers.Interval;
-import de.jplag.java_cpg.ai.variables.values.string.IStringValue;
 
 /**
  * Abstract base class for numeric values represented as sets of intervals.
@@ -40,6 +39,109 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
 
     protected abstract NumberSetValue<T, I> createInstance(TreeSet<I> values);
 
+    /**
+     * @return a deep copy of the interval set, so that mutating intervals of the copy does not affect this value.
+     */
+    @SuppressWarnings("unchecked")
+    protected TreeSet<I> copyValues() {
+        TreeSet<I> copied = new TreeSet<>();
+        for (I interval : values) {
+            copied.add((I) interval.copy());
+        }
+        return copied;
+    }
+
+    /**
+     * @return this value as an exact or unknown value of the default domain, to evaluate operations with Java's semantics.
+     */
+    @NotNull
+    protected abstract Value toBasicValue();
+
+    /**
+     * @param number an exact number.
+     * @return a value of this domain with exactly this number.
+     */
+    @NotNull
+    protected abstract NumberSetValue<T, I> fromExact(double number);
+
+    /**
+     * @param operator one of + - * /.
+     * @param left an interval of the left operand.
+     * @param right an interval of the right operand.
+     * @return the intervals of the possible results.
+     */
+    @SuppressWarnings("unchecked")
+    @NotNull
+    protected java.util.List<I> binaryParts(@NotNull String operator, @NotNull I left, @NotNull I right) {
+        return java.util.List.of((I) switch (operator) {
+            case "+" -> left.plus(right);
+            case "-" -> left.minus(right);
+            case "*" -> left.times(right);
+            default -> left.divided(right);
+        });
+    }
+
+    /**
+     * @param operator one of ++ -- - abs.
+     * @param interval an interval of the operand.
+     * @return the intervals of the possible results.
+     */
+    @SuppressWarnings("unchecked")
+    @NotNull
+    protected java.util.List<I> unaryParts(@NotNull String operator, @NotNull I interval) {
+        I copy = (I) interval.copy();
+        return java.util.List.of((I) switch (operator) {
+            case "++" -> copy.plusPlus();
+            case "--" -> copy.minusMinus();
+            case "-" -> copy.unaryMinus();
+            default -> copy.abs();
+        });
+    }
+
+    /**
+     * Compares bounds numerically. Doubles compare like Java's operators (-0.0 equals 0.0); long sets override this, as
+     * doubles lose precision above 2^53.
+     * @return negative, zero or positive like {@link Comparable#compareTo}.
+     */
+    protected int compareBounds(@NotNull T a, @NotNull T b) {
+        double x = a.doubleValue();
+        double y = b.doubleValue();
+        return x < y ? -1 : (x > y ? 1 : 0);
+    }
+
+    /**
+     * @param dividend an interval of the dividend.
+     * @param divisor an interval of the divisor.
+     * @return the interval of the remainders, null if this domain does not compute remainders.
+     */
+    @Nullable
+    protected I remainder(@NotNull I dividend, @NotNull I divisor) {
+        return null;
+    }
+
+    /**
+     * @param number an exact number of any domain.
+     * @return a value of this domain with exactly this number.
+     */
+    @NotNull
+    protected NumberSetValue<T, I> fromExactNumber(@NotNull INumberValue number) {
+        return fromExact(number.getValue());
+    }
+
+    /**
+     * Binary numeric promotion of the other operand into this domain.
+     * @param operator the operator.
+     * @param other the other operand.
+     * @return the operand as value of this class if it can be converted, otherwise the operand itself.
+     */
+    @NotNull
+    protected IValue promoteOperand(@NotNull String operator, @NotNull IValue other) {
+        if (other instanceof ICharValue character && this instanceof IIntNumber) {     // char to int
+            return character.getInformation() ? fromExact(character.getValue()) : new IntSetValue(Character.MIN_VALUE, Character.MAX_VALUE);
+        }
+        return other;
+    }
+
     @Override
     public boolean getInformation() {
         return values.size() == 1 && values.getFirst().getInformation();
@@ -54,12 +156,19 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
     @Override
     @SuppressWarnings("unchecked")
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (other instanceof VoidValue || other instanceof ICharValue) {
-            other = createInstance(new TreeSet<>());
-        } else if (other instanceof IStringValue stringValue) {
-            return stringValue.binaryOperation(operator, this);
+        boolean shift = operator.equals("<<") || operator.equals(">>") || operator.equals(">>>");
+        if (this instanceof IIntNumber && other instanceof ILongNumber && !shift) {    // int op long is a long operation
+            return Value.toLongDomain(this).binaryOperation(operator, other);
+        }
+        other = promoteOperand(operator, other);
+        if (other.getClass() != this.getClass()) {
+            // strings, other number types, unknown values: Java's semantics of the default domain
+            return Value.inConfiguredDomain(toBasicValue().binaryOperation(operator, other));
         }
         NumberSetValue<T, I> otherValue = (NumberSetValue<T, I>) other;
+        if (this.getInformation() && otherValue.getInformation()) {
+            return Value.inConfiguredDomain(toBasicValue().binaryOperation(operator, otherValue.toBasicValue()));
+        }
         if (this.values.isEmpty() || otherValue.values.isEmpty()) {
             return new VoidValue();
         }
@@ -68,7 +177,7 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
                 TreeSet<I> newValues = new TreeSet<>();
                 for (I interval : otherValue.values) {
                     for (I value : values) {
-                        newValues.add((I) interval.plus(value));
+                        newValues.addAll(binaryParts("+", value, interval));
                     }
                 }
                 NumberSetValue<T, I> newValue = createInstance(newValues);
@@ -79,7 +188,7 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
                 TreeSet<I> newValues = new TreeSet<>();
                 for (I interval : otherValue.values) {
                     for (I value : values) {
-                        newValues.add((I) value.minus(interval));
+                        newValues.addAll(binaryParts("-", value, interval));
                     }
                 }
                 NumberSetValue<T, I> newValue = createInstance(newValues);
@@ -87,72 +196,58 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
                 return newValue;
             }
             case "<" -> {
-                if (values.getLast().getUpperBound().doubleValue() < otherValue.values.getFirst().getLowerBound().doubleValue()) {
+                if (compareBounds(values.getLast().getUpperBound(), otherValue.values.getFirst().getLowerBound()) < 0) {
                     return new BooleanValue(true);
-                } else if (values.getFirst().getLowerBound().doubleValue() >= otherValue.values.getLast().getUpperBound().doubleValue()) {
+                } else if (compareBounds(values.getFirst().getLowerBound(), otherValue.values.getLast().getUpperBound()) >= 0) {
                     return new BooleanValue(false);
                 } else {
                     return new BooleanValue();
                 }
             }
             case ">" -> {
-                if (values.getFirst().getLowerBound().doubleValue() > otherValue.values.getLast().getUpperBound().doubleValue()) {
+                if (compareBounds(values.getFirst().getLowerBound(), otherValue.values.getLast().getUpperBound()) > 0) {
                     return new BooleanValue(true);
-                } else if (values.getLast().getUpperBound().doubleValue() <= otherValue.values.getFirst().getLowerBound().doubleValue()) {
+                } else if (compareBounds(values.getLast().getUpperBound(), otherValue.values.getFirst().getLowerBound()) <= 0) {
                     return new BooleanValue(false);
                 } else {
                     return new BooleanValue();
                 }
             }
             case "<=" -> {
-                if (values.getLast().getUpperBound().doubleValue() <= otherValue.values.getFirst().getLowerBound().doubleValue()) {
+                if (compareBounds(values.getLast().getUpperBound(), otherValue.values.getFirst().getLowerBound()) <= 0) {
                     return new BooleanValue(true);
-                } else if (values.getFirst().getLowerBound().doubleValue() > otherValue.values.getLast().getUpperBound().doubleValue()) {
+                } else if (compareBounds(values.getFirst().getLowerBound(), otherValue.values.getLast().getUpperBound()) > 0) {
                     return new BooleanValue(false);
                 } else {
                     return new BooleanValue();
                 }
             }
             case ">=" -> {
-                if (values.getFirst().getLowerBound().doubleValue() >= otherValue.values.getLast().getUpperBound().doubleValue()) {
+                if (compareBounds(values.getFirst().getLowerBound(), otherValue.values.getLast().getUpperBound()) >= 0) {
                     return new BooleanValue(true);
-                } else if (values.getLast().getUpperBound().doubleValue() < otherValue.values.getFirst().getLowerBound().doubleValue()) {
+                } else if (compareBounds(values.getLast().getUpperBound(), otherValue.values.getFirst().getLowerBound()) < 0) {
                     return new BooleanValue(false);
                 } else {
                     return new BooleanValue();
                 }
             }
-            case "==" -> {
-                if (values.size() != otherValue.values.size()) {
-                    return new BooleanValue(false);
-                }
-                BooleanValue equal = null;
-                Iterator<I> otherInterval = otherValue.values.iterator();
+            case "==", "!=" -> {
+                // both are not exact (handled above): equal is never certain; different if no intervals overlap
                 for (I interval : values) {
-                    BooleanValue result = interval.equal(otherInterval.next());
-                    if (!result.getInformation()) {
-                        return new BooleanValue();
-                    }
-                    if (equal == null) {
-                        equal = result;
-                    } else if (equal.getValue() != result.getValue()) {
-                        return new BooleanValue();
+                    for (I otherInterval : otherValue.values) {
+                        BooleanValue equal = interval.equal(otherInterval);
+                        if (!equal.getInformation() || equal.getValue()) {
+                            return new BooleanValue();
+                        }
                     }
                 }
-                return equal;
-            }
-            case "!=" -> {
-                BooleanValue result = (BooleanValue) this.binaryOperation("==", other);
-                if (result.getInformation()) {
-                    return new BooleanValue(!result.getValue());
-                }
-                return new BooleanValue();
+                return new BooleanValue(operator.equals("!="));
             }
             case "*" -> {
                 TreeSet<I> newValues = new TreeSet<>();
                 for (I interval : otherValue.values) {
                     for (I value : values) {
-                        newValues.add((I) interval.times(value));
+                        newValues.addAll(binaryParts("*", value, interval));
                     }
                 }
                 NumberSetValue<T, I> newValue = createInstance(newValues);
@@ -163,7 +258,7 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
                 TreeSet<I> newValues = new TreeSet<>();
                 for (I interval : otherValue.values) {
                     for (I value : values) {
-                        newValues.add((I) value.divided(interval));
+                        newValues.addAll(binaryParts("/", value, interval));
                     }
                 }
                 NumberSetValue<T, I> newValue = createInstance(newValues);
@@ -214,8 +309,25 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
                 newValue.mergeOverlappingIntervals();
                 return newValue;
             }
+            case "%" -> {
+                TreeSet<I> newValues = new TreeSet<>();
+                for (I divisor : otherValue.values) {
+                    for (I value : values) {
+                        I remainder = remainder(value, divisor);
+                        if (remainder == null) {    // doubles
+                            return Value.inConfiguredDomain(new FloatValue());
+                        }
+                        newValues.add(remainder);
+                    }
+                }
+                NumberSetValue<T, I> newValue = createInstance(newValues);
+                newValue.mergeOverlappingIntervals();
+                return newValue;
+            }
             default -> {
-                return new VoidValue();
+                // bitwise operators, shifts, ...: the type of the result as in Java, no information
+                Value unknown = createInstance(new TreeSet<>(java.util.List.of(createFullInterval()))).toBasicValue();
+                return Value.inConfiguredDomain(unknown.binaryOperation(operator, unknown.copy()));
             }
         }
     }
@@ -225,32 +337,21 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
     @SuppressWarnings("unchecked")
     public IValue unaryOperation(@NotNull String operator) {
         switch (operator) {
-            case "++" -> {
-                values.forEach(Interval::plusPlus);
-                return this.copy();
-            }
-            case "--" -> {
-                values.forEach(Interval::minusMinus);
-                return this.copy();
-            }
-            case "-" -> {
+            case "++", "--", "-", "abs" -> {
                 TreeSet<I> newValues = new TreeSet<>();
                 for (I interval : values) {
-                    newValues.add((I) interval.unaryMinus());
-                }
-                return createInstance(newValues);
-            }
-            case "abs" -> {
-                TreeSet<I> newValues = new TreeSet<>();
-                for (I interval : values) {
-                    newValues.add((I) interval.abs());
+                    newValues.addAll(unaryParts(operator, interval));
                 }
                 NumberSetValue<T, I> newValue = createInstance(newValues);
                 newValue.mergeOverlappingIntervals();
                 return newValue;
             }
+            case "+" -> {
+                return copy();
+            }
             default -> {
-                return new VoidValue();
+                // toString, ~, math functions, ...: Java's semantics of the default domain
+                return Value.inConfiguredDomain(toBasicValue().unaryOperation(operator));
             }
         }
     }
@@ -258,32 +359,16 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
     @Override
     @SuppressWarnings("unchecked")
     public void merge(@NotNull IValue other) {
-        if (other instanceof VoidValue) {
-            this.setToUnknown();
-            return;
-        }
-        if (other instanceof IFloatNumber floatNumber && !(this instanceof IFloatNumber)) { // can happen because some casts are not explicit in eog
-            if (floatNumber.getInformation()) {
-                int value = (int) floatNumber.getValue();
-                TreeSet<I> newValues = new TreeSet<>();
-                newValues.add(createInterval((T) Integer.valueOf(value), (T) Integer.valueOf(value)));
-                other = createInstance(newValues);
+        if (other.getClass() != this.getClass()) {
+            // e.g. unknown values, or values whose cast is not explicit in the EOG
+            if (other instanceof INumberValue number && number.getInformation()) {
+                other = fromExactNumber(number);
             } else {
-                other = createInstance(new TreeSet<>());
-            }
-        } else if (other instanceof IIntNumber integerNumber && !(this instanceof IIntNumber)) { // can happen because some casts are not explicit in
-            // eog
-            if (integerNumber.getInformation()) {
-                double value = integerNumber.getValue();
-                TreeSet<I> newValues = new TreeSet<>();
-                newValues.add(createInterval((T) Double.valueOf(value), (T) Double.valueOf(value)));
-                other = createInstance(newValues);
-            } else {
-                other = createInstance(new TreeSet<>());
+                this.setToUnknown();
+                return;
             }
         }
-        assert other.getClass().equals(this.getClass()) : "Cannot merge different value types" + this.getClass() + " and " + other.getClass();
-        TreeSet<I> otherValues = ((NumberSetValue<T, I>) other).values;
+        TreeSet<I> otherValues = ((NumberSetValue<T, I>) other).copyValues();
         this.values.addAll(otherValues);
         mergeOverlappingIntervals();
     }
@@ -299,12 +384,12 @@ public abstract class NumberSetValue<T extends Number & Comparable<T>, I extends
             return;
         }
         TreeSet<I> newValues = new TreeSet<>();
-        newValues.add(values.first());
-        values.remove(values.first());
-        for (I interval : values) {
+        TreeSet<I> remaining = new TreeSet<>(values);
+        newValues.add(remaining.pollFirst());
+        for (I interval : remaining) {
             I lastInterval = newValues.last();
-            if (lastInterval.getUpperBound().doubleValue() >= interval.getLowerBound().doubleValue()) {
-                T maxUpper = lastInterval.getUpperBound().doubleValue() > interval.getUpperBound().doubleValue() ? lastInterval.getUpperBound()
+            if (compareBounds(lastInterval.getUpperBound(), interval.getLowerBound()) >= 0) {
+                T maxUpper = compareBounds(lastInterval.getUpperBound(), interval.getUpperBound()) > 0 ? lastInterval.getUpperBound()
                         : interval.getUpperBound();
                 lastInterval.setUpperBound(maxUpper);
             } else {

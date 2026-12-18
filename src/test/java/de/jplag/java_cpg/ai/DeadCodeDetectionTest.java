@@ -475,7 +475,6 @@ class DeadCodeDetectionTest {
      * a simple test for a return statement inside if.
      */
     @Test
-    @Disabled
     void testReturnInIf() throws ParsingException, InterruptedException {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/returnInIf");
         JavaObject main = getMainObject(interpretation);
@@ -488,7 +487,6 @@ class DeadCodeDetectionTest {
      * a simple test for return statements only inside if.
      */
     @Test
-    @Disabled
     void testReturnInIf2() throws ParsingException, InterruptedException {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/returnInIf2");
         JavaObject main = getMainObject(interpretation);
@@ -501,7 +499,6 @@ class DeadCodeDetectionTest {
      * a simple test for return statements inside two nested ifs.
      */
     @Test
-    @Disabled
     void testReturnInIf2x() throws ParsingException, InterruptedException {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/returnInIf2x");
         JavaObject main = getMainObject(interpretation);
@@ -514,7 +511,6 @@ class DeadCodeDetectionTest {
      * a simple test for a return statement inside a while loop.
      */
     @Test
-    @Disabled
     void testReturnInWhile() throws ParsingException, InterruptedException {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/returnInWhile");
         JavaObject main = getMainObject(interpretation);

@@ -1,7 +1,10 @@
 package de.jplag.java_cpg.ai.variables.values.string.regex;
 
 import java.util.Arrays;
-import java.util.List;
+import java.util.Set;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * {@link RegexItem} representing a single character.
@@ -28,7 +31,7 @@ public class RegexChar extends RegexItem {
     }
 
     @Override
-    public RegexItem merge(RegexItem other) {
+    public RegexItem merge(@Nullable RegexItem other) {
         switch (other) {
             case null -> {
                 return new RegexChars(Arrays.asList(this.content, null));
@@ -40,10 +43,21 @@ public class RegexChar extends RegexItem {
                 if (o.content == this.content) {
                     return this;
                 }
-                return new RegexChars(List.of(this.content, o.content));
+                return new RegexChars(Arrays.asList(this.content, o.content));
             }
             default -> throw new IllegalStateException("Unexpected value: " + other);
         }
+    }
+
+    @NotNull
+    @Override
+    public Set<Character> possibleChars() {
+        return Set.of(content);
+    }
+
+    @Override
+    public boolean canBeEmpty() {
+        return false;
     }
 
     @Override
@@ -58,6 +72,11 @@ public class RegexChar extends RegexItem {
 
         RegexChar regexChar = (RegexChar) o;
         return content == regexChar.content;
+    }
+
+    @Override
+    public String toString() {
+        return String.valueOf(content);
     }
 
 }

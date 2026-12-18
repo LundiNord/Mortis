@@ -13,11 +13,13 @@ import org.jetbrains.annotations.TestOnly;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.variables.Type;
+import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IJavaObject;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
 import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
+import de.jplag.java_cpg.ai.variables.values.chars.ICharValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 
 /**
@@ -77,13 +79,78 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
      */
     public StringCharInclValue(@NotNull Set<String> possibleValues) {
         super(new Type(Type.TypeEnum.STRING));
-        certainContained = new BitSet();
+        // certain: the chars contained in every value; maybe: the chars of any value
+        certainContained = null;
         maybeContained = new BitSet();
         for (String value : possibleValues) {
-            for (char c : value.toCharArray()) {
-                maybeContained.set(c);
+            BitSet chars = charsOf(value);
+            maybeContained.or(chars);
+            if (certainContained == null) {
+                certainContained = chars;
+            } else {
+                certainContained.and(chars);
             }
         }
+        if (certainContained == null) {
+            certainContained = new BitSet();
+        }
+        if (possibleValues.size() == 1) {
+            exactValue = possibleValues.iterator().next();
+        }
+    }
+
+    @NotNull
+    private static BitSet charsOf(@NotNull String value) {
+        BitSet chars = new BitSet();
+        for (char c : value.toCharArray()) {
+            chars.set(c);
+        }
+        return chars;
+    }
+
+    /**
+     * @return the chars this string may contain.
+     */
+    @NotNull
+    private BitSet possibleChars() {
+        BitSet possible = (BitSet) maybeContained.clone();
+        if (certainContained != null) {
+            possible.or(certainContained);
+        }
+        return possible;
+    }
+
+    /**
+     * @param other another string.
+     * @return whether the two strings certainly have different contents: one contains a char the other cannot contain.
+     */
+    private boolean certainlyDifferent(@NotNull StringCharInclValue other) {
+        if (this.exactValue != null && other.exactValue != null) {
+            return !this.exactValue.equals(other.exactValue);
+        }
+        if (this.certainContained == null || other.certainContained == null) {
+            return false;
+        }
+        BitSet onlyHere = (BitSet) this.certainContained.clone();
+        onlyHere.andNot(other.possibleChars());
+        BitSet onlyThere = (BitSet) other.certainContained.clone();
+        onlyThere.andNot(this.possibleChars());
+        return !onlyHere.isEmpty() || !onlyThere.isEmpty();
+    }
+
+    /**
+     * @param value an argument.
+     * @return the exact text of a known string or char argument, null otherwise.
+     */
+    @Nullable
+    private static String exactText(@Nullable IValue value) {
+        if (value instanceof IStringValue string && string.getInformation()) {
+            return string.getValue();
+        }
+        if (value instanceof ICharValue character && character.getInformation()) {
+            return String.valueOf((char) (int) character.getValue());
+        }
+        return null;
     }
 
     private StringCharInclValue(@Nullable BitSet certainContained, BitSet maybeContained) {
@@ -101,63 +168,97 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
 
     @Override
     public IValue callMethod(@NotNull String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType) {
+        String argument = paramVars == null || paramVars.isEmpty() ? null : exactText(paramVars.getFirst());
         switch (methodName) {
             case "length" -> {
-                assert paramVars == null || paramVars.isEmpty();
                 if (exactValue != null) {
                     return Value.valueFactory(exactValue.length());
                 }
                 return Value.valueFactory(new Type(Type.TypeEnum.INT));
             }
-            case "parseInt" -> {
-                assert paramVars.size() == 1;
-                assert paramVars.getFirst() instanceof IStringValue;
-                return Value.valueFactory(new Type(Type.TypeEnum.INT));
-            }
-            case "parseDouble" -> {
-                assert paramVars.size() == 1;
-                assert paramVars.getFirst() instanceof IStringValue;
-                return Value.valueFactory(new Type(Type.TypeEnum.FLOAT));
-            }
-            case "startsWith" -> {
-                assert paramVars.size() == 1;
-                assert paramVars.getFirst() instanceof IStringValue;
-                if (exactValue != null && paramVars.getFirst() instanceof StringCharInclValue arg && arg.exactValue != null) {
-                    return Value.valueFactory(exactValue.startsWith(arg.exactValue));
+            case "isEmpty" -> {
+                if (exactValue != null) {
+                    return Value.valueFactory(exactValue.isEmpty());
+                }
+                if (certainContained != null && !certainContained.isEmpty()) {
+                    return Value.valueFactory(false);
                 }
                 return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
-            case "equals" -> {
-                assert paramVars.size() == 1;
-                if (paramVars.getFirst() instanceof VoidValue) {
-                    paramVars.set(0, new StringCharInclValue());
+            case "parseInt", "parseDouble" -> {     // static Integer.parseInt(String) / Double.parseDouble(String)
+                Type.TypeEnum resultType = methodName.equals("parseInt") ? Type.TypeEnum.INT : Type.TypeEnum.FLOAT;
+                if (argument != null) {
+                    try {
+                        return methodName.equals("parseInt") ? Value.valueFactory(Integer.parseInt(argument))
+                                : Value.valueFactory(Double.parseDouble(argument));
+                    } catch (NumberFormatException e) {
+                        // Java throws: the result is never used
+                    }
                 }
-                StringCharInclValue other = (StringCharInclValue) paramVars.getFirst();
-                if (!Objects.equals(this.certainContained, other.certainContained) && this.maybeContained.isEmpty()
-                        && other.maybeContained.isEmpty()) {
-                    return Value.valueFactory(false);
-                } else {
-                    return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
-                }
+                return Value.valueFactory(new Type(resultType));
             }
-            case "toUpperCase" -> {
+            case "startsWith", "endsWith", "contains", "equalsIgnoreCase" -> {
+                if (exactValue != null && argument != null) {
+                    return Value.valueFactory(switch (methodName) {
+                        case "startsWith" -> exactValue.startsWith(argument);
+                        case "endsWith" -> exactValue.endsWith(argument);
+                        case "contains" -> exactValue.contains(argument);
+                        default -> exactValue.equalsIgnoreCase(argument);
+                    });
+                }
+                if (argument != null && !methodName.equals("equalsIgnoreCase") && certainContained != null) {
+                    BitSet needed = charsOf(argument);
+                    needed.andNot(possibleChars());
+                    if (!needed.isEmpty()) {
+                        return Value.valueFactory(false);   // the argument has a char this string cannot contain
+                    }
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+            }
+            case "equals", "contentEquals" -> {
+                if (paramVars.getFirst() instanceof StringCharInclValue other && certainContained != null) {
+                    if (exactValue != null && other.exactValue != null) {
+                        return Value.valueFactory(exactValue.equals(other.exactValue));
+                    }
+                    if (other.certainContained == null || certainlyDifferent(other)) {
+                        return Value.valueFactory(false);
+                    }
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+            }
+            case "toUpperCase", "toLowerCase" -> {
+                boolean upper = methodName.equals("toUpperCase");
+                if (exactValue != null) {
+                    return new StringCharInclValue(upper ? exactValue.toUpperCase() : exactValue.toLowerCase());
+                }
                 BitSet newCertain = new BitSet();
                 if (this.certainContained != null) {
                     for (int c = certainContained.nextSetBit(0); c >= 0; c = certainContained.nextSetBit(c + 1)) {
-                        newCertain.set(Character.toUpperCase((char) c));
+                        newCertain.set(upper ? Character.toUpperCase((char) c) : Character.toLowerCase((char) c));
                     }
                 }
                 BitSet newMaybe = new BitSet();
                 for (int c = maybeContained.nextSetBit(0); c >= 0; c = maybeContained.nextSetBit(c + 1)) {
-                    newMaybe.set(Character.toUpperCase((char) c));
+                    newMaybe.set(upper ? Character.toUpperCase((char) c) : Character.toLowerCase((char) c));
                 }
                 return new StringCharInclValue(newCertain, newMaybe);
             }
             case "charAt" -> {
-                assert paramVars.size() == 1;
-                assert paramVars.getFirst() instanceof INumberValue : "charAt parameter must be a number value but was "
-                        + paramVars.getFirst().getType();
+                if (exactValue != null && paramVars.getFirst() instanceof INumberValue index && index.getInformation() && index.getValue() >= 0
+                        && index.getValue() < exactValue.length()) {
+                    return Value.valueFactory(exactValue.charAt((int) index.getValue()));
+                }
                 return Value.valueFactory(new Type(Type.TypeEnum.CHAR));
+            }
+            case "trim", "strip", "concat", "repeat", "substring", "replace", "replaceAll", "intern", "toString" -> {
+                if (exactValue != null) {
+                    // exact strings: Java's semantics of the default string domain
+                    IValue result = new StringValue(exactValue).callMethod(methodName, paramVars, method, expectedType);
+                    if (result instanceof IStringValue string && string.getInformation()) {
+                        return new StringCharInclValue(string.getValue());
+                    }
+                }
+                return Value.valueFactory(expectedType);
             }
             default -> {
                 return Value.valueFactory(expectedType);
@@ -172,28 +273,37 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
 
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
-        if (other instanceof VoidValue) {
-            return new StringCharInclValue();
-        }
-        if (operator.equals("+") && other instanceof INumberValue inumbervalue) {
-            if (inumbervalue.getInformation()) {
-                BitSet newCertain = certainContained == null ? null : (BitSet) certainContained.clone();
-                assert newCertain != null;
-                newCertain.or(doubleToCharBitSet(inumbervalue.getValue()));
-                return new StringCharInclValue(newCertain, (BitSet) maybeContained.clone());
-            } else {
-                return new StringCharInclValue();
+        if (operator.equals("==") || operator.equals("!=")) {
+            // reference comparison: only certainly different contents give a result
+            if (other instanceof StringCharInclValue otherString && certainContained != null && otherString.certainContained != null
+                    && certainlyDifferent(otherString)) {
+                return new BooleanValue(operator.equals("!="));
             }
-        } else if (operator.equals("+") && other instanceof StringCharInclValue stringValue) {
-            assert !(this.certainContained == null || stringValue.certainContained == null);
-            BitSet newCertain = (BitSet) this.certainContained.clone();
-            newCertain.or(stringValue.certainContained);
-            BitSet newMaybe = (BitSet) this.maybeContained.clone();
-            newMaybe.or(stringValue.maybeContained);
-            String newExact = (this.exactValue != null && stringValue.exactValue != null) ? this.exactValue + stringValue.exactValue : null;
-            return new StringCharInclValue(newCertain, newMaybe, newExact);
+            return new BooleanValue();
         }
-        return new VoidValue();
+        if (!operator.equals("+")) {
+            return new VoidValue();
+        }
+        // string concatenation: a null string is converted to "null"
+        StringCharInclValue left = this.certainContained == null ? new StringCharInclValue("null") : this;
+        StringCharInclValue right;
+        if (other instanceof StringCharInclValue stringValue) {
+            right = stringValue.certainContained == null ? new StringCharInclValue("null") : stringValue;
+        } else if (other instanceof INumberValue number && number.getInformation()) {
+            right = new StringCharInclValue(Value.numberToJavaString(number));
+        } else if (other instanceof BooleanValue bool && bool.getInformation()) {
+            right = new StringCharInclValue(Boolean.toString(bool.getValue()));
+        } else if (exactText(other) != null) {
+            right = new StringCharInclValue(exactText(other));
+        } else {
+            right = new StringCharInclValue();  // unknown
+        }
+        BitSet newCertain = (BitSet) left.certainContained.clone();
+        newCertain.or(right.certainContained);
+        BitSet newMaybe = (BitSet) left.maybeContained.clone();
+        newMaybe.or(right.maybeContained);
+        String newExact = (left.exactValue != null && right.exactValue != null) ? left.exactValue + right.exactValue : null;
+        return new StringCharInclValue(newCertain, newMaybe, newExact);
     }
 
     @NotNull
@@ -222,13 +332,20 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
             this.exactValue = null;
             return;
         }
-        assert other instanceof StringCharInclValue : "Cannot merge " + getType() + " with " + other.getType();
-        StringCharInclValue otherString = (StringCharInclValue) other;
+        if (!(other instanceof StringCharInclValue otherString)) {
+            setToUnknown();
+            return;
+        }
         if (!Objects.equals(this.exactValue, otherString.exactValue)) {
             this.exactValue = null;
         }
-        if (this.certainContained == null || otherString.certainContained == null) {
-            this.certainContained = null;
+        if (this.certainContained == null && otherString.certainContained == null) {
+            return;     // both null
+        } else if (this.certainContained == null || otherString.certainContained == null) {
+            // null or a string: no char is certain (the null case cannot be represented besides)
+            BitSet possible = this.certainContained == null ? otherString.possibleChars() : this.possibleChars();
+            this.certainContained = new BitSet();
+            this.maybeContained = possible;
         } else {
             // Characters that were certain in this but not in both -> move to maybe
             BitSet removed = (BitSet) this.certainContained.clone();
@@ -247,6 +364,7 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
     public void setToUnknown() {
         this.certainContained = new BitSet();
         this.maybeContained = allCharactersBitSet();
+        this.exactValue = null;
     }
 
     @Override
@@ -263,6 +381,7 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
     public void setInitialValue() {
         this.certainContained = null;
         this.maybeContained = new BitSet();
+        this.exactValue = null;
     }
 
     @NotNull
@@ -272,22 +391,12 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
         return allChars;
     }
 
-    @NotNull
-    private BitSet doubleToCharBitSet(double value) {
-        BitSet charBitSet = new BitSet();
-        String str = Double.toString(value);
-        for (char c : str.toCharArray()) {
-            charBitSet.set(c);
-        }
-        return charBitSet;
-    }
-
     /**
      * @return true if the string value has definite information (i.e., a known value), false otherwise.
      */
     public boolean getInformation() {
-        // always false since order is never known
-        return false;
+        // the order of the chars is only known for exact values
+        return exactValue != null;
     }
 
     /**
@@ -295,7 +404,7 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
      */
     public String getValue() {
         assert getInformation();
-        return null;
+        return exactValue;
     }
 
     /**

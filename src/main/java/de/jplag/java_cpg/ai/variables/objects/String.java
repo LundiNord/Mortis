@@ -9,9 +9,12 @@ import org.jetbrains.annotations.NotNull;
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.VariableName;
+import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
 import de.jplag.java_cpg.ai.variables.values.Value;
+import de.jplag.java_cpg.ai.variables.values.chars.ICharValue;
+import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 import de.jplag.java_cpg.ai.variables.values.string.IStringValue;
 import de.jplag.java_cpg.ai.variables.values.string.StringValue;
 
@@ -63,11 +66,22 @@ public class String extends JavaObject implements ISpecialObject {
                 // Possibility 3: (String prefix, String suffix, String delimiter, String[] elements, int size)
                 return Value.getNewStringValue();
             }
-            case "valueOf" -> {
-                assert paramVars.size() == 1;
-                return Value.getNewStringValue();
+            case "valueOf", "copyValueOf" -> {   // String valueOf(Object | int | long | char | double | boolean | char[])
+                if (paramVars.size() != 1) {
+                    return Value.getNewStringValue();
+                }
+                return switch (paramVars.getFirst()) {
+                    case INumberValue number when number.getInformation() -> Value.getNewStringValue(Value.numberToJavaString(number));
+                    case ICharValue character when character.getInformation() -> Value
+                            .getNewStringValue(java.lang.String.valueOf((char) (int) character.getValue()));
+                    case BooleanValue bool when bool.getInformation() -> Value.getNewStringValue(java.lang.Boolean.toString(bool.getValue()));
+                    case StringValue string when string.getInformation() && string.getValue() != null -> Value.getNewStringValue(string.getValue());
+                    default -> Value.getNewStringValue();
+                };
             }
-            default -> throw new UnsupportedOperationException(methodName);
+            default -> {
+                return Value.valueFactory(expectedType);
+            }
         }
     }
 

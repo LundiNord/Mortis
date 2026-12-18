@@ -20,7 +20,9 @@ import de.fraunhofer.aisec.cpg.TranslationConfiguration;
 import de.fraunhofer.aisec.cpg.TranslationManager;
 import de.fraunhofer.aisec.cpg.TranslationResult;
 import de.fraunhofer.aisec.cpg.graph.Component;
+import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
+import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
 import de.fraunhofer.aisec.cpg.passes.ControlDependenceGraphPass;
 import de.fraunhofer.aisec.cpg.passes.ControlFlowSensitiveDFGPass;
 import de.fraunhofer.aisec.cpg.passes.DFGPass;
@@ -85,25 +87,30 @@ public final class DeadCodeCli {
     public static VisitedLinesRecorder analyze(@NotNull File sourceDir) throws ParsingException, InterruptedException {
         TranslationResult result = translate(Set.of(sourceDir));
         VisitedLinesRecorder recorder = new VisitedLinesRecorder();
-        AbstractInterpretation interpretation = new AbstractInterpretation(recorder, false);
 
-        // Suppress noisy debug prints emitted by the walker so stdout only contains the JSON report.
+        // Suppress prints emitted during the analysis so stdout only contains the JSON report.
         PrintStream originalOut = System.out;
         System.setOut(new PrintStream(OutputStream.nullOutputStream(), false, StandardCharsets.UTF_8));
         try {
             Component comp = result.getComponents().getFirst();
-            int translationUnitCount = comp.getTranslationUnits().size();
-            for (TranslationUnit translationUnit : comp.getTranslationUnits()) {
-                var parent = translationUnit.getName().getParent();
-                boolean isMainTu = parent != null && parent.getLocalName().endsWith("Main");
-                if (isMainTu || translationUnitCount == 1) {
-                    interpretation.runMain(translationUnit);
-                }
+            // entry points are the classes with a "public static void main" method, whatever the file is called
+            List<TranslationUnit> mainUnits = comp.getTranslationUnits().stream().filter(DeadCodeCli::hasMainMethod).toList();
+            for (TranslationUnit translationUnit : mainUnits) {
+                new AbstractInterpretation(recorder, false).runMain(translationUnit);
+            }
+            if (!mainUnits.isEmpty()) {
+                // report statements that are never reached in all files, also in files that are never entered
+                comp.getTranslationUnits().forEach(recorder::registerCode);
             }
         } finally {
             System.setOut(originalOut);
         }
         return recorder;
+    }
+
+    private static boolean hasMainMethod(@NotNull TranslationUnit translationUnit) {
+        return SubgraphWalker.INSTANCE.flattenAST(translationUnit, _ -> Boolean.FALSE).stream().anyMatch(
+                node -> node instanceof Method method && method.getName().getLocalName().equals("main") && method.isStatic() && method.hasBody());
     }
 
     /**
@@ -113,8 +120,8 @@ public final class DeadCodeCli {
      */
     @NotNull
     public static String toJson(@NotNull VisitedLinesRecorder recorder) {
-        Map<URI, Set<Integer>> nonVisited = recorder.getNonVisitedLines();
-        List<Map.Entry<URI, Set<Integer>>> entries = new ArrayList<>(nonVisited.entrySet());
+        Map<URI, Set<Integer>> deadLines = recorder.getDeadLines();
+        List<Map.Entry<URI, Set<Integer>>> entries = new ArrayList<>(deadLines.entrySet());
         entries.sort(Comparator.comparing(e -> e.getKey().toString()));
 
         StringBuilder sb = new StringBuilder();

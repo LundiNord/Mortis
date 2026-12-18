@@ -62,14 +62,11 @@ public class BooleanValue extends Value implements IBooleanValue {
         if (other instanceof VoidValue) {
             return new BooleanValue();
         }
-        if (other instanceof IStringValue stringValue && operator.equals("+")) {
-            if (this.getInformation()) {
-                return stringValue.binaryOperation(operator, other);
-            } else {
-                return Value.valueFactory(new Type(Type.TypeEnum.STRING));
-            }
+        if (other instanceof IStringValue && operator.equals("+")) {   // string concatenation: keep the operand order
+            IValue thisString = information ? Value.valueFactory(Boolean.toString(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            return thisString.binaryOperation(operator, other);
         }
-        BooleanValue otherBool = (BooleanValue) other;
+        BooleanValue otherBool = other instanceof BooleanValue booleanValue ? booleanValue : new BooleanValue();
         switch (operator) {
             case "||" -> {
                 if (this.getInformation() && otherBool.getInformation()) {
@@ -113,6 +110,13 @@ public class BooleanValue extends Value implements IBooleanValue {
                     return new BooleanValue();
                 }
             }
+            case "^" -> {
+                if (this.getInformation() && otherBool.getInformation()) {
+                    return new BooleanValue(this.getValue() ^ otherBool.getValue());
+                } else {
+                    return new BooleanValue();
+                }
+            }
             default -> throw new UnsupportedOperationException(
                     "Binary operation " + operator + " not supported between " + getType() + " and " + other.getType());
         }
@@ -120,8 +124,11 @@ public class BooleanValue extends Value implements IBooleanValue {
 
     @Pure
     @Override
-    public Value unaryOperation(@NotNull String operator) {
+    public IValue unaryOperation(@NotNull String operator) {
         switch (operator) {
+            case "toString" -> {
+                return information ? Value.valueFactory(Boolean.toString(value)) : Value.valueFactory(new Type(Type.TypeEnum.STRING));
+            }
             case "!" -> {
                 if (information) {
                     return new BooleanValue(!value);

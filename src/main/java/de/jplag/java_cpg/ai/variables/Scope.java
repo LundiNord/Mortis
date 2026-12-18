@@ -50,6 +50,26 @@ public class Scope {
     /**
      * Default constructor.
      */
+    /**
+     * Overwrites the variables of this scope with those of another scope, keeping the objects of this scope (see
+     * {@link VariableStore#assignFrom(VariableStore)}).
+     * @param other the scope whose state is taken over.
+     * @param mapping objects of the other scope mapped to the corresponding objects of this scope.
+     */
+    public void assignFrom(@NotNull Scope other, @NotNull Map<JavaObject, JavaObject> mapping) {
+        HashMap<VariableName, Variable> newVariables = new HashMap<>();
+        for (Map.Entry<VariableName, Variable> entry : other.variables.entrySet()) {
+            Variable own = this.variables.get(entry.getKey());
+            if (own == null) {
+                newVariables.put(entry.getKey(), entry.getValue());
+            } else {
+                own.assignFrom(entry.getValue(), mapping);
+                newVariables.put(entry.getKey(), own);
+            }
+        }
+        this.variables = newVariables;
+    }
+
     public Scope() {
         // empty
     }
@@ -138,6 +158,16 @@ public class Scope {
     public void addChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
         for (Map.Entry<VariableName, Variable> entry : variables.entrySet()) {
             entry.getValue().addChangeRecorder(changeRecorder);
+        }
+    }
+
+    /**
+     * Stops notifying the given recorder; variables that were added after it are ignored.
+     * @param changeRecorder the recorder.
+     */
+    public void removeChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
+        for (Variable variable : variables.values()) {
+            variable.removeChangeRecorder(changeRecorder);
         }
     }
 

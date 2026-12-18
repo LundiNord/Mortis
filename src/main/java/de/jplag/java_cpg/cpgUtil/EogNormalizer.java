@@ -1,11 +1,14 @@
 package de.jplag.java_cpg.cpgUtil;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,6 +34,12 @@ import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
  */
 public final class EogNormalizer {
 
+    /**
+     * Translation units that are already normalized: normalizing walks the whole unit, and it is requested for every call.
+     * CPG nodes override equals, so the value checks the identity.
+     */
+    private static final Map<TranslationUnit, WeakReference<TranslationUnit>> NORMALIZED = Collections.synchronizedMap(new WeakHashMap<>());
+
     private EogNormalizer() {
         /* should not be instantiated */
     }
@@ -54,6 +63,10 @@ public final class EogNormalizer {
      * @param translationUnit the translation unit to normalize
      */
     public static void normalize(@NotNull TranslationUnit translationUnit) {
+        WeakReference<TranslationUnit> normalized = NORMALIZED.get(translationUnit);
+        if (normalized != null && normalized.get() == translationUnit) {
+            return;
+        }
         List<AstNode> astNodes = SubgraphWalker.INSTANCE.flattenAST(translationUnit, node -> false);
         List<BranchingNode> branchingNodes = astNodes.stream().filter(BranchingNode.class::isInstance).map(BranchingNode.class::cast)
                 // short-circuit operators already have the expected shape and must keep their two successors
@@ -63,6 +76,7 @@ public final class EogNormalizer {
                 normalizeBranching(controlFlowNode, branching);
             }
         }
+        NORMALIZED.put(translationUnit, new WeakReference<>(translationUnit));
     }
 
     private static void normalizeBranching(@NotNull Node controlFlowNode, @NotNull BranchingNode branching) {

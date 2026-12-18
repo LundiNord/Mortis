@@ -61,7 +61,6 @@ public class CpgAdapter {
     void adapt(@NotNull Set<File> files) throws ParsingException, InterruptedException {
         assert !files.isEmpty();
 
-        deadLinesCount = 0;
         // TokenizationPass sets tokenList
         translate(files);
     }
@@ -74,6 +73,10 @@ public class CpgAdapter {
     TranslationResult translate(@NotNull Set<File> files) throws ParsingException, InterruptedException {
         InferenceConfiguration inferenceConfiguration = InferenceConfiguration.builder().inferRecords(true).inferDfgForUnresolvedCalls(true).build();
         TranslationResult translationResult;
+        synchronized (this) {
+            deadLinesCount = 0;
+            deadCodeCount = 0;
+        }
         AiPass.AiPassCompanion.setRemoveDeadCode(CpgAdapter.this.removeDeadCode);
         AiPass.AiPassCompanion.setContinueOnError(continueOnError);
         AiPass.AiPassCompanion.setDeadLinesCallback(CpgAdapter.this::setDeadLinesCount);
@@ -109,20 +112,26 @@ public class CpgAdapter {
         return translationResult;
     }
 
-    private void setDeadLinesCount(int count) {
-        this.deadLinesCount = count;
+    /**
+     * @param count dead lines found by one run of an AI pass; AiMethodPass runs once per translation unit.
+     */
+    private synchronized void setDeadLinesCount(int count) {
+        this.deadLinesCount += count;
     }
 
-    int getDeadLinesCount() {
+    synchronized int getDeadLinesCount() {
         return deadLinesCount;
     }
 
-    private void setDeadCodeCount(int count) {
-        this.deadCodeCount = count;
+    /**
+     * @param count dead code regions found by one run of an AI pass; AiMethodPass runs once per translation unit.
+     */
+    private synchronized void setDeadCodeCount(int count) {
+        this.deadCodeCount += count;
     }
 
     @TestOnly
-    int getDeadCodeCount() {
+    synchronized int getDeadCodeCount() {
         return deadCodeCount;
     }
 

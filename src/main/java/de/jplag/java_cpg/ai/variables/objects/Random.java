@@ -12,6 +12,7 @@ import de.jplag.java_cpg.ai.variables.VariableName;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
 import de.jplag.java_cpg.ai.variables.values.Value;
+import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 
 /**
  * Representation of the static java.util.Random class.
@@ -47,17 +48,27 @@ public class Random extends JavaObject implements ISpecialObject {
                 if (paramVars == null || paramVars.isEmpty()) {
                     return Value.valueFactory(new Type(Type.TypeEnum.INT));
                 }
-                assert paramVars.size() == 1;
-                return Value.valueFactory(Value.valueFactory(0), paramVars.getFirst());
+                if (paramVars.size() == 1 && paramVars.getFirst() instanceof INumberValue bound && bound.getInformation() && bound.getValue() > 0) {
+                    return Value.valueFactory(0, (int) bound.getValue() - 1);     // nextInt(bound): [0, bound)
+                }
+                if (paramVars.size() == 2 && paramVars.get(0) instanceof INumberValue origin && origin.getInformation()
+                        && paramVars.get(1) instanceof INumberValue bound && bound.getInformation() && origin.getValue() < bound.getValue()) {
+                    return Value.valueFactory((int) origin.getValue(), (int) bound.getValue() - 1);   // nextInt(origin, bound)
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.INT));
             }
-            default -> throw new UnsupportedOperationException(methodName + " is not supported in " + PATH + "." + NAME);
+            default -> {
+                return Value.valueFactory(expectedType);
+            }
         }
     }
 
     @Override
     public Value accessField(@NotNull java.lang.String fieldName, @NotNull Type expectedType) {
         switch (fieldName) {
-            default -> throw new UnsupportedOperationException("Field " + fieldName + " is not supported in " + PATH + "." + NAME);
+            default -> {
+                return (Value) Value.valueFactory(expectedType);
+            }
         }
     }
 

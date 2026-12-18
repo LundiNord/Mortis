@@ -52,9 +52,9 @@ public class System extends JavaObject implements ISpecialObject {
             }
             case "exit" -> throw new JavaLanguageFeatureNotSupportedException("System.exit() called");
 
-            case "currentTimeMillis" -> {
+            case "currentTimeMillis", "nanoTime" -> {
                 assert paramVars == null || paramVars.isEmpty();
-                return Value.valueFactory(new Type(Type.TypeEnum.INT));
+                return Value.valueFactory(new Type(Type.TypeEnum.LONG));
             }
             case "arraycopy" -> {   // void arraycopy(Object src, int srcPos, Object dest, int destPos, int length)
                 IJavaArray srcArray = (IJavaArray) paramVars.getFirst();
@@ -67,7 +67,9 @@ public class System extends JavaObject implements ISpecialObject {
                 assert paramVars.size() == 1;
                 return Value.valueFactory(new Type(Type.TypeEnum.STRING));
             }
-            default -> throw new UnsupportedOperationException(methodName + " is not supported in " + PATH + "." + NAME);
+            default -> {
+                return Value.valueFactory(expectedType);
+            }
         }
     }
 
@@ -80,7 +82,9 @@ public class System extends JavaObject implements ISpecialObject {
             case "in" -> {
                 return new InputStream();
             }
-            default -> throw new UnsupportedOperationException("Field " + fieldName + " is not supported in " + PATH + "." + NAME);
+            default -> {
+                return (Value) Value.valueFactory(expectedType);
+            }
         }
     }
 

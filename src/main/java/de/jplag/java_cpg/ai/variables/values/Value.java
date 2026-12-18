@@ -20,10 +20,14 @@ import de.jplag.java_cpg.ai.variables.values.chars.CharSetValue;
 import de.jplag.java_cpg.ai.variables.values.chars.CharValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.FloatSetValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.FloatValue;
+import de.jplag.java_cpg.ai.variables.values.numbers.ILongNumber;
 import de.jplag.java_cpg.ai.variables.values.numbers.INumberValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.IntIntervalValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.IntSetValue;
 import de.jplag.java_cpg.ai.variables.values.numbers.IntValue;
+import de.jplag.java_cpg.ai.variables.values.numbers.LongIntervalValue;
+import de.jplag.java_cpg.ai.variables.values.numbers.LongSetValue;
+import de.jplag.java_cpg.ai.variables.values.numbers.LongValue;
 import de.jplag.java_cpg.ai.variables.values.string.IStringValue;
 import de.jplag.java_cpg.ai.variables.values.string.StringCharInclValue;
 import de.jplag.java_cpg.ai.variables.values.string.StringRegexValue;
@@ -109,6 +113,7 @@ public abstract class Value implements IValue {
     public static IValue valueFactory(@NotNull Type type) {
         return switch (type.getTypeEnum()) {
             case INT -> getNewIntValue();
+            case LONG -> getNewLongValue();
             case STRING -> getNewStringValue();
             case BOOLEAN -> new BooleanValue();
             case OBJECT -> new JavaObject(type);
@@ -124,6 +129,77 @@ public abstract class Value implements IValue {
             case CHAR -> getNewCharValue();
             default -> throw new IllegalArgumentException("Unsupported type: " + type);
         };
+    }
+
+    /**
+     * @param number a number value with exact information.
+     * @return the string Java's string conversion produces for the value, e.g. "5" for an int, "a" for a char and "5.0" for
+     * a double.
+     */
+    @NotNull
+    public static String numberToJavaString(@NotNull INumberValue number) {
+        double v = number.getValue();
+        return switch (((IValue) number).getType().getTypeEnum()) {
+            case INT -> Integer.toString((int) v);
+            case LONG -> Long.toString(((ILongNumber) number).getLongValue());
+            case CHAR -> String.valueOf((char) (int) v);
+            default -> java.lang.Double.toString(v);
+        };
+    }
+
+    /**
+     * Converts a numeric value to a Java primitive type, as done by casts and by implicit widening in assignments.
+     * @param value the value to convert.
+     * @param primitiveName the name of the target type, e.g. "int", "double" or "char". Other names leave the value
+     * unchanged.
+     * @return the converted value; the value itself if no conversion is necessary.
+     */
+    @NotNull
+    public static IValue convertToPrimitive(@NotNull IValue value, @Nullable String primitiveName) {
+        if (primitiveName == null || !(value instanceof INumberValue number)) {
+            return value;
+        }
+        Type.TypeEnum source = value.getType().getTypeEnum();
+        boolean known = number.getInformation();
+        switch (primitiveName) {
+            case "long" -> {
+                return source == Type.TypeEnum.LONG ? value : toLongDomain(number);   // widening keeps intervals
+            }
+            case "int", "short", "byte", "char" -> {
+                if ((source == Type.TypeEnum.INT && primitiveName.equals("int")) || (source == Type.TypeEnum.CHAR && primitiveName.equals("char"))) {
+                    return value;
+                }
+                Type.TypeEnum target = primitiveName.equals("char") ? Type.TypeEnum.CHAR : Type.TypeEnum.INT;
+                if (!known && source == Type.TypeEnum.LONG && primitiveName.equals("int")) {
+                    return longToInt(number);   // the low 32 bits of the possible values
+                }
+                if (!known) {
+                    return valueFactory(new Type(target));
+                }
+                // a double is converted to int first (saturating), a long is truncated to its low 32 bits (JLS 5.1.3)
+                int intValue = source == Type.TypeEnum.FLOAT ? (int) number.getValue()
+                        : source == Type.TypeEnum.LONG ? (int) ((ILongNumber) number).getLongValue() : (int) number.getValue();
+                return switch (primitiveName) {
+                    case "short" -> valueFactory((int) (short) intValue);
+                    case "byte" -> valueFactory((int) (byte) intValue);
+                    case "char" -> valueFactory((char) intValue);
+                    default -> valueFactory(intValue);
+                };
+            }
+            case "double", "float" -> {
+                if (source == Type.TypeEnum.FLOAT && primitiveName.equals("double")) {
+                    return value;
+                }
+                if (!known) {
+                    return valueFactory(new Type(Type.TypeEnum.FLOAT));
+                }
+                double v = source == Type.TypeEnum.LONG ? (double) ((ILongNumber) number).getLongValue() : number.getValue();
+                return valueFactory(primitiveName.equals("float") ? (double) (float) v : v);
+            }
+            default -> {
+                return value;
+            }
+        }
     }
 
     /**
@@ -153,11 +229,11 @@ public abstract class Value implements IValue {
             case Double d -> {
                 return getNewFloatValue(d);
             }
-            case Long l -> {    // all integer numbers are treated as int
-                if (l <= Integer.MAX_VALUE && l >= Integer.MIN_VALUE) {
-                    throw new JavaLanguageFeatureNotSupportedException("Long values are not supported");
-                }
-                return getNewIntValue(l.intValue());
+            case Long l -> {
+                return getNewLongValue(l);
+            }
+            case Float f -> {
+                return getNewFloatValue(f.doubleValue());
             }
             case Character c -> {
                 return getNewCharValue(c);
@@ -183,6 +259,7 @@ public abstract class Value implements IValue {
             case Integer _ -> getNewIntValue((Set<Integer>) values);
             case Double _ -> getNewFloatValue((Set<Double>) values);
             case Character _ -> getNewCharValue((Set<Character>) values);
+            case Long _ -> getNewLongValue(((Set<Long>) values).stream().map(v -> new long[] {v, v}).toList());
             default -> throw new IllegalStateException("Unexpected value type in list: " + first.getClass());
         };
     }
@@ -236,6 +313,134 @@ public abstract class Value implements IValue {
         };
     }
 
+    /**
+     * @param ranges ranges [lower, upper] of possible values; null or empty for no information.
+     * @return an int value of the configured domain that is in one of the ranges.
+     */
+    @NotNull
+    public static INumberValue getNewIntValue(@Nullable List<int[]> ranges) {
+        if (ranges == null || ranges.isEmpty()) {
+            return getNewIntValue();
+        }
+        int lo = ranges.stream().mapToInt(range -> range[0]).min().orElseThrow();
+        int hi = ranges.stream().mapToInt(range -> range[1]).max().orElseThrow();
+        return switch (usedIntAiType) {
+            case DEFAULT -> lo == hi ? new IntValue(lo) : new IntValue();
+            case INTERVALS -> new IntIntervalValue(lo, hi);
+            case SET -> IntSetValue.fromRanges(ranges);
+        };
+    }
+
+    /**
+     * @return a long value of the configured domain (the int domain setting) without information.
+     */
+    @NotNull
+    public static INumberValue getNewLongValue() {
+        return getNewLongValue(null);
+    }
+
+    /**
+     * @param number the value.
+     * @return an exact long value of the configured domain.
+     */
+    @NotNull
+    public static INumberValue getNewLongValue(long number) {
+        return getNewLongValue(List.of(new long[] {number, number}));
+    }
+
+    /**
+     * @param ranges ranges [lower, upper] of possible values; null or empty for no information.
+     * @return a long value of the configured domain (the int domain setting) that is in one of the ranges.
+     */
+    @NotNull
+    public static INumberValue getNewLongValue(@Nullable List<long[]> ranges) {
+        if (ranges == null || ranges.isEmpty()) {
+            return switch (usedIntAiType) {
+                case DEFAULT -> new LongValue();
+                case INTERVALS -> new LongIntervalValue();
+                case SET -> new LongSetValue();
+            };
+        }
+        long lo = ranges.stream().mapToLong(range -> range[0]).min().orElseThrow();
+        long hi = ranges.stream().mapToLong(range -> range[1]).max().orElseThrow();
+        return switch (usedIntAiType) {
+            case DEFAULT -> lo == hi ? new LongValue(lo) : new LongValue();
+            case INTERVALS -> new LongIntervalValue(lo, hi);
+            case SET -> LongSetValue.fromRanges(ranges);
+        };
+    }
+
+    /**
+     * @param number a number of any type and domain.
+     * @return the ranges [lower, upper] of the values the number can have as long (ints and chars are widened, doubles are
+     * cast like Java does), null if any long is possible.
+     */
+    @Nullable
+    public static List<long[]> longRanges(@NotNull INumberValue number) {
+        if (number instanceof LongSetValue set) {
+            return set.ranges();
+        }
+        if (number instanceof LongIntervalValue interval) {
+            return List.of(new long[] {interval.getLowerBound(), interval.getUpperBound()});
+        }
+        if (number instanceof IntSetValue set) {
+            return set.ranges().stream().map(range -> new long[] {range[0], range[1]}).toList();
+        }
+        if (number instanceof IntIntervalValue interval) {
+            return List.of(new long[] {interval.getLowerBound(), interval.getUpperBound()});
+        }
+        if (number instanceof ILongNumber longNumber) {
+            return longNumber.getInformation() ? List.of(new long[] {longNumber.getLongValue(), longNumber.getLongValue()}) : null;
+        }
+        if (number.getInformation()) {
+            long value = (long) number.getValue();
+            return List.of(new long[] {value, value});
+        }
+        return switch (((IValue) number).getType().getTypeEnum()) {
+            case CHAR -> List.of(new long[] {Character.MIN_VALUE, Character.MAX_VALUE});
+            case INT -> List.of(new long[] {Integer.MIN_VALUE, Integer.MAX_VALUE});
+            default -> null;
+        };
+    }
+
+    /**
+     * Widening to long (binary numeric promotion, casts) that keeps the possible values.
+     * @param number a number.
+     * @return the number as long value of the configured domain.
+     */
+    @NotNull
+    public static INumberValue toLongDomain(@NotNull INumberValue number) {
+        return getNewLongValue(longRanges(number));
+    }
+
+    /**
+     * The narrowing (int) cast of a long: the low 32 bits of every possible value.
+     * @param number a long number.
+     * @return the result as int value of the configured domain.
+     */
+    @NotNull
+    public static INumberValue longToInt(@NotNull INumberValue number) {
+        List<long[]> ranges = longRanges(number);
+        if (ranges == null) {
+            return getNewIntValue();
+        }
+        List<int[]> intRanges = new java.util.ArrayList<>();
+        for (long[] range : ranges) {
+            if (Long.compareUnsigned(range[1] - range[0], 1L << 32) >= 0) {
+                return getNewIntValue();
+            }
+            int lo = (int) range[0];
+            int hi = (int) range[1];
+            if (lo <= hi) {
+                intRanges.add(new int[] {lo, hi});
+            } else {    // wraps around the end of the int range
+                intRanges.add(new int[] {Integer.MIN_VALUE, hi});
+                intRanges.add(new int[] {lo, Integer.MAX_VALUE});
+            }
+        }
+        return getNewIntValue(intRanges);
+    }
+
     @NotNull
     private static Value getNewIntValue(int lowerBound, int upperBound) {
         return switch (usedIntAiType) {
@@ -243,6 +448,24 @@ public abstract class Value implements IValue {
             case DEFAULT -> new IntValue(lowerBound, upperBound);
             case SET -> new IntSetValue(lowerBound, upperBound);
         };
+    }
+
+    /**
+     * @param value a result of an operation of exact {@link IntValue}s or {@link FloatValue}s.
+     * @return the value in the configured int and float domains.
+     */
+    @NotNull
+    public static IValue inConfiguredDomain(@NotNull IValue value) {
+        if (value instanceof IntValue intValue && usedIntAiType != IntAiType.DEFAULT) {
+            return intValue.getInformation() ? getNewIntValue((int) intValue.getValue()) : getNewIntValue();
+        }
+        if (value instanceof LongValue longValue && usedIntAiType != IntAiType.DEFAULT) {
+            return getNewLongValue(longRanges(longValue));
+        }
+        if (value instanceof FloatValue floatValue && usedFloatAiType != FloatAiType.DEFAULT) {
+            return floatValue.getInformation() ? getNewFloatValue(floatValue.getValue()) : getNewFloatValue();
+        }
+        return value;
     }
 
     @NotNull
@@ -398,6 +621,30 @@ public abstract class Value implements IValue {
     }
 
     // ------------------ End of Value Factories ------------------//
+
+    /**
+     * @param value a value.
+     * @return TRUE if the value is certainly null, FALSE if it is certainly not null, null if unknown.
+     */
+    @Nullable
+    public static java.lang.Boolean nullness(@NotNull IValue value) {
+        if (value instanceof NullValue) {
+            return java.lang.Boolean.TRUE;
+        }
+        if (value instanceof INumberValue || value instanceof BooleanValue) {
+            return java.lang.Boolean.FALSE;     // primitives (chars are numbers)
+        }
+        if (value instanceof de.jplag.java_cpg.ai.variables.objects.ISpecialObject) {
+            return null;
+        }
+        if (value instanceof IStringValue string && string.getInformation()) {
+            return string.getValue() == null;
+        }
+        if (value instanceof IJavaObject object && object.isNull()) {
+            return java.lang.Boolean.TRUE;
+        }
+        return null;
+    }
 
     /**
      * @return the type of this value.

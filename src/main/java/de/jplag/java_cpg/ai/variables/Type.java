@@ -7,6 +7,7 @@ import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.FLOAT;
 import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.FUNCTION;
 import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.INT;
 import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.LIST;
+import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.LONG;
 import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.OBJECT;
 import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.STRING;
 import static de.jplag.java_cpg.ai.variables.Type.TypeEnum.UNKNOWN;
@@ -31,6 +32,7 @@ public class Type {
      */
     public enum TypeEnum {
         INT,
+        LONG,
         FLOAT,
         STRING,
         BOOLEAN,
@@ -126,6 +128,9 @@ public class Type {
      */
     public static @NotNull Type fromCpgType(@NotNull de.fraunhofer.aisec.cpg.graph.types.Type cpgType) {
         if (cpgType.getClass() == de.fraunhofer.aisec.cpg.graph.types.IntegerType.class) {
+            if (cpgType.getName().getLocalName().equals("long")) {
+                return new Type(LONG);
+            }
             return new Type(INT);
         } else if (cpgType.getClass() == de.fraunhofer.aisec.cpg.graph.types.StringType.class) {
             return new Type(STRING);
@@ -138,7 +143,7 @@ public class Type {
             String name = cpgType.getName().toString();
             name = name.split("<")[0]; // remove generics
             switch (name) {
-                case "java.util.ArrayList", "java.util.List", "java.util.Vector", "java.util.LinkedList", "java.util.PriorityQueue", "java.util.Deque", "java.util.Stack", "java.util.ListIterator", "java.util.Queue", "java.util.Set", "java.util.HashSet" -> {
+                case "java.util.ArrayList", "java.util.List", "java.util.Vector", "java.util.LinkedList", "java.util.PriorityQueue", "java.util.Deque", "java.util.Stack", "java.util.ListIterator", "java.util.Queue", "java.util.ArrayDeque", "java.util.Set", "java.util.HashSet" -> {
                     ObjectType objectType = (ObjectType) cpgType;
                     Type innerCpgType;
                     if (objectType.getGenerics().isEmpty()) {
@@ -160,8 +165,11 @@ public class Type {
                 case "java.lang.Character" -> {
                     return new Type(CHAR);
                 }
-                case "java.lang.Integer", "java.lang.Long", "java.lang.Short", "java.lang.Byte" -> {
+                case "java.lang.Integer", "java.lang.Short", "java.lang.Byte" -> {
                     return new Type(INT);
+                }
+                case "java.lang.Long" -> {
+                    return new Type(LONG);
                 }
                 case "java.lang.Float", "java.lang.Double" -> {
                     return new Type(FLOAT);
@@ -192,7 +200,8 @@ public class Type {
 
     private static @NotNull Type stringToType(@NotNull String typeStr) {
         return switch (typeStr) {
-            case "int" -> new Type(INT);
+            case "int", "short", "byte" -> new Type(INT);
+            case "long" -> new Type(LONG);
             case "float", "double" -> new Type(FLOAT);
             case "boolean" -> new Type(BOOLEAN);
             case "char" -> new Type(CHAR);
@@ -207,6 +216,7 @@ public class Type {
     public @NotNull String toString() {
         return switch (typeEnum) {
             case INT -> "int";
+            case LONG -> "long";
             case FLOAT -> "float";
             case STRING -> "String";
             case BOOLEAN -> "boolean";

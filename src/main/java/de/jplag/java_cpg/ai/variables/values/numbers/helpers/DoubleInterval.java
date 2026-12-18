@@ -16,11 +16,11 @@ public class DoubleInterval extends Interval<Double> {
     /**
      * The maximum value for Double intervals.
      */
-    public static final double MAX_VALUE = Double.MAX_VALUE;
+    public static final double MAX_VALUE = Double.POSITIVE_INFINITY;
     /**
      * The minimum value for Double intervals.
      */
-    public static final double MIN_VALUE = -Double.MAX_VALUE;
+    public static final double MIN_VALUE = Double.NEGATIVE_INFINITY;
 
     /**
      * Creates a new Double interval representing the whole range of Double values.
@@ -44,6 +44,17 @@ public class DoubleInterval extends Interval<Double> {
      * @param lowerBound the lower bound.
      * @param upperBound the upper bound.
      */
+    /**
+     * @return the interval of the given bounds, the whole range if a bound is NaN (e.g. infinity minus infinity).
+     */
+    @NotNull
+    private static DoubleInterval bounded(double lo, double hi) {
+        if (Double.isNaN(lo) || Double.isNaN(hi)) {
+            return new DoubleInterval();
+        }
+        return new DoubleInterval(lo, hi);
+    }
+
     public DoubleInterval(double lowerBound, double upperBound) {
         assert lowerBound <= upperBound : "Lower bound must be less than or equal to upper bound: " + lowerBound + " > " + upperBound;
         this.lowerBound = lowerBound;
@@ -93,7 +104,7 @@ public class DoubleInterval extends Interval<Double> {
     public DoubleInterval plus(@NotNull Interval<Double> other) {
         double lo = lowerBound + getLowerBound(other);
         double hi = upperBound + getUpperBound(other);
-        return new DoubleInterval(lo, hi);
+        return bounded(lo, hi);
     }
 
     @Pure
@@ -101,7 +112,7 @@ public class DoubleInterval extends Interval<Double> {
     public DoubleInterval minus(@NotNull Interval<Double> other) {
         double lo = lowerBound - getUpperBound(other);
         double hi = upperBound - getLowerBound(other);
-        return new DoubleInterval(lo, hi);
+        return bounded(lo, hi);
     }
 
     @Pure

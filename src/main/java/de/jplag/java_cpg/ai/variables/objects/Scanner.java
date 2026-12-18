@@ -7,7 +7,6 @@ import org.checkerframework.dataflow.qual.Pure;
 import org.jetbrains.annotations.NotNull;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
-import de.jplag.java_cpg.ai.JavaLanguageFeatureNotSupportedException;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.VariableName;
 import de.jplag.java_cpg.ai.variables.values.IValue;
@@ -53,9 +52,14 @@ public class Scanner extends JavaObject implements ISpecialObject {
                 assert paramVars == null || paramVars.isEmpty();
                 return new VoidValue();
             }
-            case "nextInt", "nextLong", "nextBigInteger" -> {
-                assert paramVars == null || paramVars.isEmpty();
+            case "nextInt", "nextShort", "nextByte", "nextBigInteger" -> {
                 return Value.valueFactory(new Type(Type.TypeEnum.INT));
+            }
+            case "nextLong" -> {
+                return Value.valueFactory(new Type(Type.TypeEnum.LONG));
+            }
+            case "nextBoolean", "hasNextDouble", "hasNextLong", "hasNextBoolean", "hasNextFloat", "hasNextShort", "hasNextByte", "hasNextBigInteger", "hasNextBigDecimal" -> {
+                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
             }
             case "nextDouble", "nextFloat", "nextBigDecimal" -> {
                 assert paramVars == null || paramVars.isEmpty();
@@ -76,18 +80,18 @@ public class Scanner extends JavaObject implements ISpecialObject {
                 // We don't model Pattern, so just return this
                 return this;
             }
-            case "nextByte" -> {
-                assert paramVars == null || paramVars.isEmpty();
-                throw new JavaLanguageFeatureNotSupportedException("byte is not supported");
+            default -> {
+                return Value.valueFactory(expectedType);
             }
-            default -> throw new UnsupportedOperationException(methodName + " is not supported in Scanner.");
         }
     }
 
     @Override
     public Value accessField(@NotNull java.lang.String fieldName, @NotNull Type expectedType) {
         switch (fieldName) {
-            default -> throw new UnsupportedOperationException("Field " + fieldName + " is not supported in Scanner.");
+            default -> {
+                return (Value) Value.valueFactory(expectedType);
+            }
         }
     }
 

@@ -44,10 +44,15 @@ public class FloatSetValue extends NumberSetValue<Double, DoubleInterval> implem
      * @param possibleNumbers the possible float numbers
      */
     public FloatSetValue(@NotNull Set<Double> possibleNumbers) {
-        super(new Type(Type.TypeEnum.INT));
+        super(new Type(Type.TypeEnum.FLOAT));
         values = new TreeSet<>();
-        // ToDo: slice into intervals
-        values.add(new DoubleInterval());
+        for (Double number : possibleNumbers) {
+            values.add(new DoubleInterval(number));
+        }
+        if (values.isEmpty()) {
+            values.add(new DoubleInterval());
+        }
+        mergeOverlappingIntervals();
     }
 
     /**
@@ -56,7 +61,7 @@ public class FloatSetValue extends NumberSetValue<Double, DoubleInterval> implem
      * @param upperBound the upper bound of the range
      */
     public FloatSetValue(double lowerBound, double upperBound) {
-        super(new Type(Type.TypeEnum.INT));
+        super(new Type(Type.TypeEnum.FLOAT));
         values.add(new DoubleInterval(lowerBound, upperBound));
     }
 
@@ -77,8 +82,20 @@ public class FloatSetValue extends NumberSetValue<Double, DoubleInterval> implem
 
     @NotNull
     @Override
+    protected Value toBasicValue() {
+        return getInformation() ? new FloatValue((double) getValue()) : new FloatValue();
+    }
+
+    @NotNull
+    @Override
+    protected NumberSetValue<Double, DoubleInterval> fromExact(double number) {
+        return new FloatSetValue((double) number);
+    }
+
+    @NotNull
+    @Override
     public Value copy() {
-        return new FloatSetValue(new TreeSet<>(values));
+        return new FloatSetValue(copyValues());
     }
 
     @Override

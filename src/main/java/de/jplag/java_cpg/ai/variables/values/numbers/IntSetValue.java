@@ -46,8 +46,13 @@ public class IntSetValue extends NumberSetValue<Integer, IntInterval> implements
     public IntSetValue(@NotNull Set<Integer> possibleNumbers) {
         super(new Type(Type.TypeEnum.INT));
         values = new TreeSet<>();
-        // ToDo: slice into intervals
-        values.add(new IntInterval());
+        for (Integer number : possibleNumbers) {
+            values.add(new IntInterval(number));
+        }
+        if (values.isEmpty()) {
+            values.add(new IntInterval());
+        }
+        mergeOverlappingIntervals();
     }
 
     /**
@@ -77,8 +82,63 @@ public class IntSetValue extends NumberSetValue<Integer, IntInterval> implements
 
     @NotNull
     @Override
+    protected java.util.List<IntInterval> binaryParts(@NotNull java.lang.String operator, @NotNull IntInterval left, @NotNull IntInterval right) {
+        return left.binaryParts(operator, right);
+    }
+
+    @NotNull
+    @Override
+    protected java.util.List<IntInterval> unaryParts(@NotNull java.lang.String operator, @NotNull IntInterval interval) {
+        return interval.unaryParts(operator);
+    }
+
+    @Override
+    protected IntInterval remainder(@NotNull IntInterval dividend, @NotNull IntInterval divisor) {
+        return dividend.remainder(divisor);
+    }
+
+    /**
+     * @param ranges ranges [lower, upper] of possible values; null or empty for no information.
+     * @return a value that is in one of the ranges.
+     */
+    @NotNull
+    public static IntSetValue fromRanges(@org.jetbrains.annotations.Nullable java.util.List<int[]> ranges) {
+        if (ranges == null || ranges.isEmpty()) {
+            return new IntSetValue();
+        }
+        TreeSet<IntInterval> intervals = new TreeSet<>();
+        for (int[] range : ranges) {
+            intervals.add(new IntInterval(range[0], range[1]));
+        }
+        IntSetValue value = new IntSetValue(intervals);
+        value.mergeOverlappingIntervals();
+        return value;
+    }
+
+    /**
+     * @return the ranges [lower, upper] of the possible values.
+     */
+    @NotNull
+    public java.util.List<int[]> ranges() {
+        return values.stream().map(interval -> new int[] {interval.getLowerBound(), interval.getUpperBound()}).toList();
+    }
+
+    @NotNull
+    @Override
+    protected Value toBasicValue() {
+        return getInformation() ? new IntValue((int) getValue()) : new IntValue();
+    }
+
+    @NotNull
+    @Override
+    protected NumberSetValue<Integer, IntInterval> fromExact(double number) {
+        return new IntSetValue((int) number);
+    }
+
+    @NotNull
+    @Override
     public Value copy() {
-        return new IntSetValue(new TreeSet<>(values));
+        return new IntSetValue(copyValues());
     }
 
     @Override

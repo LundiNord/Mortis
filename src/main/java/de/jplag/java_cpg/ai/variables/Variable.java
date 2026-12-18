@@ -100,6 +100,15 @@ public class Variable {
     }
 
     /**
+     * Reads the value without recording a change: for bookkeeping that neither changes the value nor hands it out to code
+     * that might.
+     * @return The value of this variable.
+     */
+    public IValue peekValue() {
+        return value;
+    }
+
+    /**
      * Set the value of this variable. Triggers change recording.
      * @param value the new value for this variable.
      */
@@ -109,6 +118,19 @@ public class Variable {
         for (ChangeRecorder changeRecorder : changeRecorders) {
             changeRecorder.recordChange(this);
         }
+    }
+
+    /**
+     * Takes over the value of another variable, keeping the objects of this variable (see
+     * {@link VariableStore#assignFrom(VariableStore)}).
+     * @param other the variable whose value is taken over.
+     * @param mapping objects of the other variable mapped to the corresponding objects of this variable.
+     */
+    public void assignFrom(@NotNull Variable other, @NotNull Map<JavaObject, JavaObject> mapping) {
+        // not a change of the program: copies of a store share the change recorders of their variables, so every change
+        // made in the other store was recorded when it happened. Recording here marked every variable as changed when an
+        // if inside a loop joined its branches, and the loop then forgot all values.
+        this.value = JavaObject.reconcile(this.value, other.value, mapping);
     }
 
     /**
@@ -190,6 +212,16 @@ public class Variable {
 
     /**
      * @return the last added change recorder. It is removed from this variable.
+     */
+    /**
+     * @param changeRecorder a change recorder to stop notifying; variables that do not have it are ignored.
+     */
+    public void removeChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
+        this.changeRecorders.removeIf(recorder -> recorder == changeRecorder);
+    }
+
+    /**
+     * @return the last change recorder, which is removed.
      */
     public ChangeRecorder removeLastChangeRecorder() {
         assert !this.changeRecorders.isEmpty();

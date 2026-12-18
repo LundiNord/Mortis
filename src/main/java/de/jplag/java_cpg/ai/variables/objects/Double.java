@@ -63,21 +63,60 @@ public class Double extends JavaObject implements ISpecialObject {
                     case VoidValue _ -> {
                         return Value.valueFactory(new Type(Type.TypeEnum.FLOAT));
                     }
-                    default -> throw new IllegalStateException("Unexpected value: " + value);
+                    default -> {
+                        return Value.valueFactory(new Type(Type.TypeEnum.FLOAT));
+                    }
                 }
+            }
+            case "isNaN", "isInfinite", "isFinite" -> {
+                assert paramVars.size() == 1;
+                if (paramVars.getFirst() instanceof INumberValue number && number.getInformation()) {
+                    double value = number.getValue();
+                    return Value.valueFactory(switch (methodName) {
+                        case "isNaN" -> java.lang.Double.isNaN(value);
+                        case "isInfinite" -> java.lang.Double.isInfinite(value);
+                        default -> java.lang.Double.isFinite(value);
+                    });
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.BOOLEAN));
+            }
+            case "max", "min", "sum" -> {
+                assert paramVars.size() == 2;
+                IValue first = Value.convertToPrimitive(paramVars.get(0), "double");
+                IValue second = Value.convertToPrimitive(paramVars.get(1), "double");
+                return first.binaryOperation(methodName.equals("sum") ? "+" : methodName, second);
+            }
+            case "toString" -> {
+                if (paramVars.size() == 1 && paramVars.getFirst() instanceof INumberValue number && number.getInformation()) {
+                    return Value.valueFactory(java.lang.Double.toString(number.getValue()));
+                }
+                return Value.valueFactory(new Type(Type.TypeEnum.STRING));
             }
             case "compare" -> {
                 assert paramVars.size() == 2;
                 IValue first = paramVars.get(0);
                 IValue second = paramVars.get(1);
                 if (first instanceof INumberValue && second instanceof INumberValue) {
-                    return first.binaryOperation("compareTo", second);
-                } else {
-                    throw new IllegalStateException("Unexpected values: " + first + ", " + second);
+                    return Value.convertToPrimitive(first, "double").binaryOperation("compareTo", Value.convertToPrimitive(second, "double"));
                 }
+                return Value.valueFactory(new Type(Type.TypeEnum.INT));
             }
-            default -> throw new UnsupportedOperationException(methodName);
+            default -> {
+                return Value.valueFactory(expectedType);
+            }
         }
+    }
+
+    @Override
+    public IValue accessField(@NotNull java.lang.String fieldName, @NotNull Type expectedType) {
+        return switch (fieldName) {
+            case "MAX_VALUE" -> Value.valueFactory(java.lang.Double.MAX_VALUE);
+            case "MIN_VALUE" -> Value.valueFactory(java.lang.Double.MIN_VALUE);
+            case "POSITIVE_INFINITY" -> Value.valueFactory(java.lang.Double.POSITIVE_INFINITY);
+            case "NEGATIVE_INFINITY" -> Value.valueFactory(java.lang.Double.NEGATIVE_INFINITY);
+            case "NaN" -> Value.valueFactory(java.lang.Double.NaN);
+            default -> Value.valueFactory(expectedType);
+        };
     }
 
     @NotNull

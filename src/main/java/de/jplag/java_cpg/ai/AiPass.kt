@@ -27,59 +27,54 @@ class AiPass(ctx: TranslationContext) : TranslationResultPass(ctx) {
     }
 
     override fun accept(p0: TranslationResult) {
-        var visitedLinesRecorder = VisitedLinesRecorder()
+        val visitedLinesRecorder = VisitedLinesRecorder()
         AbstractInterpretation.setContinueOnError(continueOnError)
-        val abstractInterpretation = AbstractInterpretation(visitedLinesRecorder, removeDeadCode)
         assert(p0.components.size == 1)
         val comp: Component = p0.components.first()
-        for (translationUnit in comp.translationUnits) {
-            if (translationUnit.name.parent?.localName?.endsWith("Main") == true || translationUnit.name.toString()
-                    .endsWith("Main.java") || comp.translationUnits.size == 1
-            ) {
-                runCatching {
-                    abstractInterpretation.runMain(translationUnit)
-                }.onFailure { t ->
-                    log.error("AI pass failed for translation unit: ${translationUnit.name}", t)
-                    throw t
-                }
+        // entry points are the classes with a "public static void main" method, whatever the file is called
+        val mainUnits = comp.translationUnits.filter { tu ->
+            tu.records.any { record -> record.methods.any { it.name.localName == "main" && it.isStatic && it.hasBody() } }
+        }
+        for (translationUnit in mainUnits) {
+            runCatching {
+                AbstractInterpretation(visitedLinesRecorder, removeDeadCode).runMain(translationUnit)
+            }.onFailure { t ->
+                log.error("AI pass failed for translation unit: ${translationUnit.name}", t)
+                throw t
             }
+        }
+        if (mainUnits.isEmpty()) {
+            // nothing was executed: no code can be detected as dead
+            deadLinesCallback!!.accept(0)
+            deadCountCallback!!.accept(0)
+            return
         }
         //find dead methods and classes
         try {
             for (translationUnit in comp.translationUnits) {
-                for (recordDeclaration in translationUnit.records) {
-                    if (checkIfCompletelyDead(recordDeclaration, visitedLinesRecorder) && removeDeadCode) {
-                        // Try removing from Translation Unit directly
-                        val tuIndex = translationUnit.declarations.indexOf(recordDeclaration)
-                        if (tuIndex > 0) {
-                            translationUnit.declarationEdges.removeAt(tuIndex)
-                        }
-                        // Try removing from Namespaces
-                        for (ns in translationUnit.declarations.filterIsInstance<Namespace>()) {
-                            val nsIndex = ns.declarations.indexOf(recordDeclaration)
-                            if (nsIndex > 0) {
-                                ns.declarations.removeAt(nsIndex)
+                for (recordDeclaration in translationUnit.records.toList()) {
+                    if (checkIfCompletelyDead(recordDeclaration, visitedLinesRecorder)) {
+                        if (removeDeadCode) {
+                            translationUnit.declarationEdges.removeIf { it.end == recordDeclaration }
+                            for (ns in translationUnit.declarations.filterIsInstance<Namespace>()) {
+                                ns.declarationEdges.removeIf { it.end == recordDeclaration }
                             }
                         }
                         continue
                     }
-                    for (method in recordDeclaration.methods) {
+                    for (method in recordDeclaration.methods.toList()) {
+                        if (method.name.localName in IMPLICITLY_CALLED_METHODS || method.overrides.isNotEmpty()) {
+                            continue    //methods that are sometimes not visited by the AI but could still be called implicitly
+                            //this is only a last resort as methods called inside these methods may still incorrectly be detected as dead code
+                        }
                         if (checkIfCompletelyDead(method, visitedLinesRecorder) && removeDeadCode) {
-                            if (method.name.localName == "toString" || method.name.localName == "equals" || method.name.localName == "hashCode"
-                                || method.name.localName == "compareTo" || method.name.localName == "compare"
-                            ) {
-                                continue    //methods that are sometimes not visited by the AI but could still be called implicitly
-                                //this is only a last resort as methods called inside these methods may still incorrectly be detected as dead code
-                            }
-                            val index = recordDeclaration.methods.indexOf(method)
-                            recordDeclaration.methodEdges.removeAt(index)
+                            recordDeclaration.methodEdges.removeIf { it.end == method }
                         }
                     }
                     //inner classes
-                    for (innerClass in recordDeclaration.records) {
+                    for (innerClass in recordDeclaration.records.toList()) {
                         if (checkIfCompletelyDead(innerClass, visitedLinesRecorder) && removeDeadCode) {
-                            val index = recordDeclaration.records.indexOf(innerClass)
-                            recordDeclaration.recordEdges.removeAt(index)
+                            recordDeclaration.recordEdges.removeIf { it.end == innerClass }
                             innerClass.disconnectFromGraph()
                         }
                     }
@@ -104,6 +99,8 @@ class AiPass(ctx: TranslationContext) : TranslationResultPass(ctx) {
     }
 
     companion object AiPassCompanion {
+        private val IMPLICITLY_CALLED_METHODS = setOf("toString", "equals", "hashCode", "compareTo", "compare", "run", "call", "iterator",
+            "close", "accept", "apply", "test", "get", "clone", "finalize")
         var removeDeadCode: Boolean = true
         var continueOnError: Boolean = false
         var deadLinesCallback: Consumer<Int>? = null

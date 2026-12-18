@@ -2,7 +2,9 @@ package de.jplag.java_cpg.ai.variables;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -26,8 +28,17 @@ public class VariableStore {
     public static final VariableName ANONYMOUS_THIS_NAME = new VariableName("$this");
     private final ArrayList<Scope> scopes = new ArrayList<>();
     private int currentScopeIndex = 0;
+    private int frameStart = 1;     // lowest scope of the running method; scope 0 holds the globals
     private VariableName thisObject;
     private List<ChangeRecorder> changeRecorders = new ArrayList<>();
+    /**
+     * Recorders of the fields of the this object, parallel to changeRecorders.
+     */
+    private List<ChangeRecorder> fieldChangeRecorders = new ArrayList<>();
+    /**
+     * The fields of the this object changed while the last recording ran.
+     */
+    private Set<VariableName> lastChangedFields = new HashSet<>();
 
     /**
      * Copy constructor. Performs deep copy down the values.
@@ -35,12 +46,37 @@ public class VariableStore {
      */
     public VariableStore(@NotNull VariableStore variableStore) {
         this.currentScopeIndex = variableStore.currentScopeIndex;
+        this.frameStart = variableStore.frameStart;
+        // one map for all scopes: objects referenced by several variables stay shared in the copy
+        Map<JavaObject, JavaObject> copiedObjects = new IdentityHashMap<>();
         for (Scope p : variableStore.scopes) {
-            this.scopes.add(new Scope(p));
+            this.scopes.add(new Scope(p, copiedObjects));
         }
         thisObject = variableStore.thisObject;
         assert thisObject != null;
         this.changeRecorders = variableStore.changeRecorders; // no deep copy
+        this.fieldChangeRecorders = variableStore.fieldChangeRecorders;
+    }
+
+    /**
+     * Overwrites the state of this store with the state of another store (e.g. the result of the only branch that reaches a
+     * join). Objects of this store are kept and updated in place, so that references to them from outside the store stay
+     * valid.
+     * @param other the store whose state is taken over; must not be used afterward.
+     */
+    public void assignFrom(@NotNull VariableStore other) {
+        if (other == this) {
+            return;
+        }
+        Map<JavaObject, JavaObject> mapping = new IdentityHashMap<>();
+        int targetIndex = Math.min(this.currentScopeIndex, other.currentScopeIndex);
+        while (this.currentScopeIndex > targetIndex) {
+            scopes.remove(this.currentScopeIndex);
+            this.currentScopeIndex--;
+        }
+        for (int i = 0; i <= targetIndex; i++) {
+            this.scopes.get(i).assignFrom(other.scopes.get(i), mapping);
+        }
     }
 
     /**
@@ -81,7 +117,8 @@ public class VariableStore {
             variable = getVariable(thisObject);
             assert variable != null;
         }
-        IValue value = variable.getValue();
+        // bookkeeping: reading the this object is no change; its fields record their changes themselves
+        IValue value = variable.peekValue();
         assert value instanceof IJavaObject;
         return (JavaObject) value;
     }
@@ -92,13 +129,35 @@ public class VariableStore {
      */
     @Nullable
     public Variable getVariable(@NotNull VariableName name) {
-        for (int i = currentScopeIndex; i >= 0; i--) {
+        // only the scopes of the running method and the global scope are visible (lexical scoping)
+        for (int i = currentScopeIndex; i >= Math.min(frameStart, currentScopeIndex); i--) {
             Variable variable = scopes.get(i).getVariable(name);
             if (variable != null) {
                 return variable;
             }
         }
-        return null;
+        return frameStart > 0 && currentScopeIndex > 0 ? scopes.getFirst().getVariable(name) : null;
+    }
+
+    /**
+     * Starts the scope of a called method or constructor: the variables of the calling methods are not visible until
+     * {@link #exitFrame(int)}.
+     * @return the previous frame start, to pass to {@link #exitFrame(int)}.
+     */
+    public int enterFrame() {
+        newScope();
+        int previousFrameStart = frameStart;
+        frameStart = currentScopeIndex;
+        return previousFrameStart;
+    }
+
+    /**
+     * Ends the scope of a called method or constructor started with {@link #enterFrame()}.
+     * @param previousFrameStart the value {@link #enterFrame()} returned.
+     */
+    public void exitFrame(int previousFrameStart) {
+        removeScope();
+        frameStart = previousFrameStart;
     }
 
     /**
@@ -170,6 +229,45 @@ public class VariableStore {
             scope.addChangeRecorder(changeRecorder);
         }
         this.changeRecorders.add(changeRecorder);
+        // the fields of the this object: changes are recorded per field, not as a change of the whole object
+        ChangeRecorder fieldRecorder = new ChangeRecorder();
+        JavaObject thisObj = thisObjectOrNull();
+        if (thisObj != null) {
+            thisObj.addFieldChangeRecorder(fieldRecorder);
+        }
+        this.fieldChangeRecorders.add(fieldRecorder);
+    }
+
+    @Nullable
+    private JavaObject thisObjectOrNull() {
+        Variable variable = thisObject == null ? null : getVariable(thisObject);
+        return variable != null && variable.peekValue() instanceof JavaObject javaObject ? javaObject : null;
+    }
+
+    /**
+     * @return the fields of the this object that changed while the last recording ran (see
+     * {@link #stopRecordingChanges()}).
+     */
+    @NotNull
+    public Set<VariableName> getLastChangedFields() {
+        return lastChangedFields;
+    }
+
+    /**
+     * Forgets the values of fields of the this object.
+     * @param fieldNames the fields.
+     */
+    public void setFieldsOfThisUnknown(@NotNull Set<VariableName> fieldNames) {
+        JavaObject thisObj = thisObjectOrNull();
+        if (thisObj == null) {
+            return;
+        }
+        for (VariableName fieldName : fieldNames) {
+            Variable field = thisObj.getFieldVariable(fieldName);
+            if (field != null) {
+                field.setToUnknown();
+            }
+        }
     }
 
     /**
@@ -180,6 +278,13 @@ public class VariableStore {
     @NotNull
     public Set<Variable> stopRecordingChanges() {
         this.changeRecorders.removeLast();
+        ChangeRecorder fieldRecorder = this.fieldChangeRecorders.removeLast();
+        JavaObject thisObj = thisObjectOrNull();
+        if (thisObj != null) {
+            thisObj.removeFieldChangeRecorder(fieldRecorder);
+        }
+        lastChangedFields = new HashSet<>();
+        fieldRecorder.getChangedVariables().forEach(variable -> lastChangedFields.add(variable.getName()));
         List<ChangeRecorder> recorders = new ArrayList<>();
         for (Scope scope : scopes) {
             recorders.add(scope.removeLastChangeRecorder());
@@ -189,7 +294,10 @@ public class VariableStore {
         if (first == null) {
             return new HashSet<>();
         }
-        return first.getChangedVariables();
+        // the this object itself never changes: changes of its state are changes of its fields, recorded per field
+        Set<Variable> changed = new HashSet<>(first.getChangedVariables());
+        changed.removeIf(variable -> thisObject != null && variable.getName().equals(thisObject));
+        return changed;
     }
 
 }

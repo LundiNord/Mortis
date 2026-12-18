@@ -1,6 +1,14 @@
 package de.jplag.java_cpg.ai.variables.values.string.regex;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * {@link RegexItem} representing multiple characters.
@@ -14,10 +22,10 @@ public class RegexChars extends RegexItem {
 
     /**
      * Constructor for {@link RegexChars}.
-     * @param content the list of characters; null represents an empty-non-existent char.
+     * @param content the list of characters; null represents an empty-non-existent char. The list is copied.
      */
     public RegexChars(List<Character> content) {
-        this.content = content;
+        this.content = Collections.unmodifiableList(new ArrayList<>(new LinkedHashSet<>(content)));
     }
 
     /**
@@ -28,34 +36,46 @@ public class RegexChars extends RegexItem {
     }
 
     @Override
-    public RegexItem merge(RegexItem other) {
+    public RegexItem merge(@Nullable RegexItem other) {
+        List<Character> merged = new ArrayList<>(content);
         switch (other) {
-            case null -> {
-                content.add(null);
-                return this;
-            }
-            case RegexChars o -> {
-                content.addAll(o.getContent());
-                return this;
-            }
-            case RegexChar o -> {
-                content.add(o.getContent());
-                return this;
-            }
+            case null -> merged.add(null);
+            case RegexChars o -> merged.addAll(o.getContent());
+            case RegexChar o -> merged.add(o.getContent());
             default -> throw new IllegalStateException("Unexpected value: " + other);
         }
+        return new RegexChars(merged);
+    }
+
+    @NotNull
+    @Override
+    public Set<Character> possibleChars() {
+        Set<Character> chars = new LinkedHashSet<>(content);
+        chars.remove(null);
+        return chars;
     }
 
     /**
      * @return whether this regex item can represent an empty string.
      */
+    @Override
     public boolean canBeEmpty() {
-        for (Character c : content) {
-            if (c == null) {
-                return true;
-            }
-        }
-        return false;
+        return content.contains(null);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof RegexChars other && Objects.equals(new LinkedHashSet<>(content), new LinkedHashSet<>(other.content));
+    }
+
+    @Override
+    public int hashCode() {
+        return new LinkedHashSet<>(content).hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return content.toString();
     }
 
 }

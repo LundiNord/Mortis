@@ -21,11 +21,13 @@ public class NullValue extends Value {
     @Override
     public IValue binaryOperation(@NotNull String operator, @NotNull IValue other) {
         switch (operator) {
-            case "==" -> {
-                return new BooleanValue(other instanceof NullValue);
-            }
-            case "!=" -> {
-                return new BooleanValue(!(other instanceof NullValue));
+            case "==", "!=" -> {
+                // an unknown object may be null: only certain nullness gives a result
+                java.lang.Boolean otherNull = Value.nullness(other);
+                if (otherNull == null) {
+                    return new BooleanValue();
+                }
+                return new BooleanValue(operator.equals("==") == otherNull);
             }
             default -> throw new UnsupportedOperationException("Operator " + operator + " not supported for NullValue.");
         }
