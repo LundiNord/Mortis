@@ -658,4 +658,112 @@ class BugRegressionTest {
                                     .flatMap(i -> java.util.stream.Stream.of(i.getLowerBound(), i.getUpperBound())).toList());
         }
     }
+
+    /** Static and instance initializer blocks were ignored: their fields kept 0 and code depending on them was dead. */
+    @Test
+    void testInitializerBlocks() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("initializerBlocks");
+        assertEquals(1, numberField(interpretation, "result"));
+        assertEquals(1, numberField(interpretation, "result2"));
+        assertEquals(1, numberField(interpretation, "result3"));    // blocks and field initializers run in source order
+        assertNoDeadCode(interpretation);
+    }
+
+    /**
+     * The walk stopped at the end of a do while body: nothing after the loop was analyzed, and a field set after it in a
+     * called method kept its old value, so the caller's check was dead.
+     */
+    @Test
+    void testDoWhile() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("doWhile");
+        assertEquals(1, numberField(interpretation, "result"));
+        assertEquals(5, numberField(interpretation, "result2"));     // do { } while (false) runs once
+        assertNoDeadCode(interpretation);
+    }
+
+    /**
+     * A do while (true) left by a return inside: CPG gives the DoWhile node both successors itself. Guards the do while
+     * handling against an endless walk; the implicit return CPG adds after the loop must not hide the returned value.
+     */
+    @Test
+    void testDoWhileTrue() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("doWhileTrue");
+        assertTrue(isUnknownNumber(interpretation, "result"));
+        assertNoDeadCode(interpretation);
+    }
+
+    /** The walk stopped at the end of a nested block and of a synchronized body. */
+    @Test
+    void testNestedBlocks() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("nestedBlocks");
+        assertEquals(3, numberField(interpretation, "result"));
+        assertEquals(4, numberField(interpretation, "result2"));
+        assertNoDeadCode(interpretation);
+    }
+
+    /** The walk stopped at the end of the try block of a try/finally. */
+    @Test
+    void testTryFinally() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("tryFinally");
+        assertEquals(2, numberField(interpretation, "result"));
+        assertEquals(5, numberField(interpretation, "result2"));
+        assertNoDeadCode(interpretation);
+    }
+
+    /**
+     * Catch clauses were never analyzed, so code that only a catch clause makes reachable was dead. They run from the
+     * states where an exception can be thrown: a library call, a throw in a called method, an array access out of bounds, a
+     * division by zero; a try block without such a point keeps its values.
+     */
+    @Test
+    void testCatchFlow() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("catchFlow");
+        assertTrue(isUnknownNumber(interpretation, "result"));
+        assertEquals(7, numberField(interpretation, "result2"));     // nothing in the try block can throw
+        assertTrue(isUnknownNumber(interpretation, "result3"));
+        assertTrue(isUnknownNumber(interpretation, "result4"));
+        assertTrue(isUnknownNumber(interpretation, "result5"));
+        assertTrue(isUnknownNumber(interpretation, "result6"));    // a return in the try block and in the catch clause
+        assertNoDeadCode(interpretation);
+    }
+
+    /**
+     * Loop conditions and for updates were evaluated once: their side effects in later iterations were lost (i == 2 was
+     * dead), and a for with two updates was not supported. Variables only read in a condition keep their values.
+     */
+    @Test
+    void testLoopConditionEffects() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("loopConditionEffects");
+        assertTrue(isUnknownNumber(interpretation, "result"));
+        assertTrue(isUnknownNumber(interpretation, "result2"));
+        assertEquals(10, numberField(interpretation, "result3"));
+        assertNoDeadCode(interpretation);
+    }
+
+    /**
+     * CPG does not translate switch expressions: a declaration took a value left on the stack by an earlier statement (the
+     * length of a string, the value of an initializer block), an assignment stopped the analysis.
+     */
+    @Test
+    void testSwitchExpressions() throws ParsingException, InterruptedException {
+        AbstractInterpretation interpretation = run("switchExpressions");
+        assertTrue(isUnknownNumber(interpretation, "result"));
+        assertTrue(isUnknownNumber(interpretation, "result2"));
+        assertTrue(isUnknownNumber(interpretation, "result3"));
+        assertNoDeadCode(interpretation);
+    }
+
+    /**
+     * A call ran the method CPG resolved: inside a superclass method, the superclass's version instead of the override of
+     * the object's class; for an interface default method, the default or the override, in no fixed order between runs.
+     */
+    @Test
+    void testDynamicDispatch() throws ParsingException, InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            AbstractInterpretation interpretation = run("dynamicDispatch");
+            assertEquals(4, numberField(interpretation, "result"));
+            assertEquals(8, numberField(interpretation, "result2"));
+            assertDeadLines(interpretation, Set.of(9, 10));
+        }
+    }
 }

@@ -20,10 +20,31 @@ Both of them use the AbstractInterpretation class, which is the main class in th
 
 ## Explicitly not supported language features
 
-- exception flow is not modeled
-- System.exit calls are not supported
-- Continues and breaks in loops are not supported
-- Iterators are not supported
+Using one of these features stops the analysis with a `JavaLanguageFeatureNotSupportedException`:
+
+- System.exit calls
+- `continue`, and `break` in loops, in classic `case X:` switches and with labels (arrow switches `case X ->` are supported)
+- the conditional operator `a ? b : c`
+- Iterators
+- Comparator objects (`new Comparator<>() {...}`)
+
+Modeled imprecisely, but without reporting live code as dead:
+
+- exception types are not modeled: a catch clause runs if its try block reaches a point where an exception can be thrown
+  (a `throw`, also in a called method, a library call, an array access, an integer division, a cast), starting with the
+  state at these points; a try block without such a point skips its catch clauses
+- switch expressions (`int r = switch ...`) give an unknown value
+- lambdas, method references and streams give unknown values
+- recursion gives unknown values
+
+Not modeled:
+
+- a `NullPointerException` is only considered where the receiver is known to be null: a value that may be null is
+  treated like one that is not
+
+Input requirements:
+
+- exactly one class with a `static void main` method with a body
 
 ## Usage Example
 

@@ -170,6 +170,35 @@ public class VariableStore {
     }
 
     /**
+     * @return the index of the current scope, to pass to {@link #snapshotAt(int, int)}.
+     */
+    public int getCurrentScopeIndex() {
+        return currentScopeIndex;
+    }
+
+    /**
+     * @return the lowest scope of the running method, to pass to {@link #snapshotAt(int, int)}.
+     */
+    public int getFrameStart() {
+        return frameStart;
+    }
+
+    /**
+     * @param scopeIndex the deepest scope to keep.
+     * @param frameStart the frame start of the copy.
+     * @return a copy of this store without the scopes deeper than the given one (of blocks and called methods).
+     */
+    @NotNull
+    public VariableStore snapshotAt(int scopeIndex, int frameStart) {
+        VariableStore snapshot = new VariableStore(this);
+        while (snapshot.currentScopeIndex > scopeIndex) {
+            snapshot.removeScope();
+        }
+        snapshot.frameStart = frameStart;
+        return snapshot;
+    }
+
+    /**
      * Creates a new scope on top of the current one.
      */
     public void newScope() {

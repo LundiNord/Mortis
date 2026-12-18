@@ -132,3 +132,17 @@ Paths are relative to `src/main/java/de/jplag/java_cpg/`.
 - [x] `NumberSetValue` compared bounds as doubles: wrong above 2^53 (`MAX - 1 < MAX` false) **[unit]**
 - [x] `(int)` of an unknown long and `int op long` lost the intervals of the operands **[repro]**
 
+## Language features (README audit)
+
+- [x] Static and instance initializer blocks were ignored: fields kept 0, code depending on them was reported dead **[repro]**
+- [x] The walk stopped at the end of a do while body: nothing after the loop was analyzed; a field set after it in a called method made the caller's check dead **[repro]**
+- [x] The walk stopped at the end of a nested block, a synchronized body and the try block of a try/finally **[repro]**
+- [x] Catch clauses were never analyzed (no EOG edges into them): code only a catch makes reachable was reported dead **[repro]**
+- [x] Loop conditions and for updates ran once: side effects in later iterations were lost (`while (i++ < n)` then `i == 2` dead) **[repro]**
+- [x] For loops with two updates (`i++, j--`) threw "not supported" **[repro]**
+- [x] Reading a number, boolean, char or string recorded a change: every variable read in a loop was unknown after it **[repro]**
+- [x] The implicit return after a `do { ... } while (true)` hid the returned value **[read]**
+
+- [x] Switch expressions (not translated by CPG): a declaration took a value left on the stack by an earlier statement, an assignment stopped the analysis **[repro]**
+- [x] Initializer blocks left values on the value stack of the code that ran next **[repro]**
+- [x] Calls ran the method CPG resolved, not the override of the object's class (a superclass method calling an overridden one; interface default methods in no fixed order) **[repro]**

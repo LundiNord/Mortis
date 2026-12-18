@@ -8,6 +8,10 @@ package de.jplag.java_cpg.ai;
 public class RecordingChanges {
 
     private boolean recording;
+    /**
+     * Shared like this holder by all interpretations of one analysis.
+     */
+    private final ExceptionTracker exceptionTracker = new ExceptionTracker();
 
     /**
      * Constructor for RecordingChanges value holder.
@@ -29,6 +33,13 @@ public class RecordingChanges {
      */
     public void setRecording(boolean recordingChanges) {
         this.recording = recordingChanges;
+    }
+
+    /**
+     * @return the tracker of the exceptions in try blocks, shared by all interpretations of one analysis.
+     */
+    public ExceptionTracker getExceptionTracker() {
+        return exceptionTracker;
     }
 
 }

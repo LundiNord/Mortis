@@ -19,8 +19,10 @@ import de.fraunhofer.aisec.cpg.graph.Node;
 import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
 import de.fraunhofer.aisec.cpg.graph.edges.flows.EvaluationOrder;
 import de.fraunhofer.aisec.cpg.graph.expressions.CatchClause;
+import de.fraunhofer.aisec.cpg.graph.expressions.DoWhile;
 import de.fraunhofer.aisec.cpg.graph.expressions.ShortCircuitOperator;
 import de.fraunhofer.aisec.cpg.graph.expressions.Switch;
+import de.fraunhofer.aisec.cpg.graph.expressions.Try;
 import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
 
 /**
@@ -31,6 +33,12 @@ import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
  * itself (e.g. {@code IfElse}, {@code While}, ...). The control flow node has become the merge point of the branches.
  * The analysis, however, expects the branches to start at the branching node, so we move the branch edges back onto the
  * control flow node and redirect the ends of the branches to the continuation of the statement.
+ * <p>
+ * A {@code DoWhile} gets the shape of a {@code While}: condition, then the {@code DoWhile} node with the body as first
+ * and the code after the loop as second successor. The body still runs once before the condition.
+ * <p>
+ * The {@code Try} node is moved from the end of the try statement to its start, so that the analysis knows where the
+ * try block starts: catch clauses have no incoming EOG edges, the analysis walks them from there.
  */
 public final class EogNormalizer {
 
@@ -72,18 +80,21 @@ public final class EogNormalizer {
                 // short-circuit operators already have the expected shape and must keep their two successors
                 .filter(branching -> !(branching instanceof ShortCircuitOperator) && !(branching instanceof CatchClause)).toList();
         for (BranchingNode branching : branchingNodes) {
-            if (branching instanceof Node controlFlowNode) {
-                normalizeBranching(controlFlowNode, branching);
+            if (branching instanceof Node controlFlowNode && branching.getBranchedBy() != null) {
+                normalizeBranching(controlFlowNode, branching.getBranchedBy());
+            }
+        }
+        for (AstNode astNode : astNodes) {
+            if (astNode instanceof DoWhile doWhile && doWhile.getCondition() != null) {
+                normalizeBranching(doWhile, doWhile.getCondition());
+            } else if (astNode instanceof Try tryStatement) {
+                normalizeTry(tryStatement);
             }
         }
         NORMALIZED.put(translationUnit, new WeakReference<>(translationUnit));
     }
 
-    private static void normalizeBranching(@NotNull Node controlFlowNode, @NotNull BranchingNode branching) {
-        AstNode branchedBy = branching.getBranchedBy();
-        if (branchedBy == null) {
-            return;
-        }
+    private static void normalizeBranching(@NotNull Node controlFlowNode, @NotNull AstNode branchedBy) {
         Node branchSource = findBranchSource(branchedBy);
         if (branchSource == null) {
             return;
@@ -176,6 +187,59 @@ public final class EogNormalizer {
             }
         }
         return null;
+    }
+
+    /**
+     * Moves the {@code Try} node from the end of the try statement to its start: the edges into the statement go to the
+     * {@code Try} node, which leads to the first node of the statement, and the edges to the {@code Try} node go to the
+     * code after the statement.
+     */
+    private static void normalizeTry(@NotNull Try tryStatement) {
+        Set<Node> inside = Collections.newSetFromMap(new IdentityHashMap<>());
+        inside.addAll(SubgraphWalker.INSTANCE.flattenAST(tryStatement, node -> false));
+        List<EvaluationOrder> entryEdges = new ArrayList<>();
+        Set<Node> entries = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Node node : inside) {
+            if (node == tryStatement) {
+                continue;
+            }
+            for (EvaluationOrder edge : node.getPrevEOGEdges()) {
+                if (!inside.contains(edge.getStart())) {
+                    entryEdges.add(edge);
+                    entries.add(node);
+                }
+            }
+        }
+        if (entries.size() != 1) {
+            return;     // already normalized (the Try node is the only entry) or a shape we cannot handle
+        }
+        Node entry = entries.iterator().next();
+        List<Node> continuation = new ArrayList<>(tryStatement.getNextEOG());
+        Set<Node> ends = Collections.newSetFromMap(new IdentityHashMap<>());
+        ends.addAll(tryStatement.getPrevEOG());
+        for (Node end : ends) {
+            List<EvaluationOrder> edges = new ArrayList<>();
+            for (EvaluationOrder edge : end.getNextEOGEdges()) {
+                if (edge.getEnd() == tryStatement) {
+                    for (Node next : continuation) {
+                        edges.add(new EvaluationOrder(end, next, false, edge.getBranch()));
+                    }
+                } else {
+                    edges.add(edge);
+                }
+            }
+            replaceEdges(end, edges);
+        }
+        Set<Node> predecessors = Collections.newSetFromMap(new IdentityHashMap<>());
+        entryEdges.forEach(edge -> predecessors.add(edge.getStart()));
+        for (Node predecessor : predecessors) {
+            List<EvaluationOrder> edges = new ArrayList<>();
+            for (EvaluationOrder edge : predecessor.getNextEOGEdges()) {
+                edges.add(edge.getEnd() == entry ? new EvaluationOrder(predecessor, tryStatement, false, edge.getBranch()) : edge);
+            }
+            replaceEdges(predecessor, edges);
+        }
+        replaceEdges(tryStatement, List.of(new EvaluationOrder(tryStatement, entry, false, null)));
     }
 
     private static void replaceEdges(@NotNull Node node, @NotNull List<EvaluationOrder> edges) {

@@ -64,6 +64,7 @@ import de.fraunhofer.aisec.cpg.graph.expressions.Return;
 import de.fraunhofer.aisec.cpg.graph.expressions.ShortCircuitOperator;
 import de.fraunhofer.aisec.cpg.graph.expressions.Subscription;
 import de.fraunhofer.aisec.cpg.graph.expressions.Switch;
+import de.fraunhofer.aisec.cpg.graph.expressions.Synchronized;
 import de.fraunhofer.aisec.cpg.graph.expressions.Throw;
 import de.fraunhofer.aisec.cpg.graph.expressions.Try;
 import de.fraunhofer.aisec.cpg.graph.expressions.UnaryOperator;
@@ -120,6 +121,11 @@ public class AbstractInterpretation {
      */
     @NotNull
     private final RecordingChanges recordingChanges;
+    /**
+     * The class of the object this interpretation runs the methods of: calls dispatch to its overrides.
+     */
+    @Nullable
+    private Record objectClass;
     private List<IValue> returnStorage;
     private boolean removeDeadCode;
     /**
@@ -415,6 +421,7 @@ public class AbstractInterpretation {
      * @param objectInstance the object instance that should represent the class.
      */
     private void setupClass(@NotNull Record rd, @NotNull IJavaObject objectInstance) {
+        this.objectClass = rd;
         setupObject(objectInstance, rd.getName().toString());
         visitedLinesRecorder.recordFirstLineVisited(rd);
         setupFieldDeclarations(rd, objectInstance);
@@ -438,7 +445,12 @@ public class AbstractInterpretation {
     }
 
     private void setupFieldDeclarations(@NotNull Record rd, @NotNull IJavaObject objectInstance) {
+        // initializer blocks run in source order with the field initializers
+        List<Block> initializerBlocks = new ArrayList<>(rd.getStatements().stream().filter(Block.class::isInstance).map(Block.class::cast).toList());
         for (Field fd : rd.getFields()) {
+            while (!initializerBlocks.isEmpty() && startsBefore(initializerBlocks.getFirst(), fd)) {
+                runInitializerBlock(rd, initializerBlocks.removeFirst());
+            }
             visitedLinesRecorder.recordLinesVisited(fd);
             Type type = fd.getType();
             Name name = fd.getName();
@@ -473,6 +485,43 @@ public class AbstractInterpretation {
                 }
             }
         }
+        for (Block block : initializerBlocks) {
+            runInitializerBlock(rd, block);
+        }
+    }
+
+    /**
+     * @return whether the node starts before the other node in the source, false if a location is missing.
+     */
+    private static boolean startsBefore(@NotNull Node node, @NotNull Node other) {
+        if (node.getLocation() == null || other.getLocation() == null) {
+            return false;
+        }
+        var region = node.getLocation().getRegion();
+        var otherRegion = other.getLocation().getRegion();
+        return region.startLine < otherRegion.startLine || region.startLine == otherRegion.startLine && region.startColumn < otherRegion.startColumn;
+    }
+
+    /**
+     * Runs a static or instance initializer block ({@code static { ... }}, {@code { ... }}) of a class. Static and instance
+     * fields are both fields of the object, so both run when the object is set up.
+     */
+    private void runInitializerBlock(@NotNull Record rd, @NotNull Block block) {
+        Node entry = rd.getNextEOG().stream().filter(node -> isInside(node, block)).findFirst().orElse(null);
+        if (entry == null) {    // empty block
+            return;
+        }
+        visitedLinesRecorder.recordLinesVisited(block);
+        // own stacks like a method call: values the statements leave must not reach the code that runs next
+        ArrayList<Node> oldNodeStack = nodeStack;
+        ArrayList<IValue> oldValueStack = valueStack;
+        nodeStack = new ArrayList<>();
+        valueStack = new ArrayList<>();
+        variables.newScope();
+        graphWalker(entry);
+        variables.removeScope();
+        nodeStack = oldNodeStack;
+        valueStack = oldValueStack;
     }
 
     /**
@@ -583,12 +632,11 @@ public class AbstractInterpretation {
                     nextNode = nextEOG.getFirst();
                 }
                 case Block b -> {
-                    // assert block is exited
-                    if (nextEOG.size() == 1) {          // end of if
-                        if (nextEOG.getFirst() instanceof Try) {
-                            nextNode = nextEOG.getFirst();
-                            break;
-                        }
+                    if (nextEOG.size() == 1 && (nextEOG.getFirst() instanceof Try || continuesAfterBlock(b))) {
+                        nextNode = nextEOG.getFirst();      // a nested block: the walk goes on
+                        break;
+                    }
+                    if (nextEOG.size() == 1) {          // end of a branch or loop body: its walker goes on
                         nodeStack.add(nextEOG.getFirst());
                         return null;
                     } else if (nextEOG.isEmpty()) {     // at the end of a while loop or after throw statement
@@ -642,6 +690,9 @@ public class AbstractInterpretation {
                     nextNode = nextEOG.getFirst();
                 }
                 case ArrayConstruction nae -> {
+                    if (exceptionTracker().isTracking() && mayHaveNegativeDimension(nae)) {
+                        exceptionTracker().exceptionPoint();    // NegativeArraySizeException
+                    }
                     walkNewArrayExpression(nae);
                     if (nextEOG.isEmpty() || nextEOG.getFirst() instanceof Record) {    // when used as a field initializer
                         IValue value = valueStack.getLast();
@@ -670,8 +721,21 @@ public class AbstractInterpretation {
                     assert nextEOG.size() == 1;
                     nextNode = nextEOG.getFirst();
                 }
-                case Try _ -> {
-                    // ignore for now
+                case Try t -> {
+                    if (nextEOG.size() == 1 && nextEOG.getFirst() != t && isInside(nextEOG.getFirst(), t)) {   // the start of the statement
+                        TryOutcome outcome = walkTryStatement(t);
+                        if (outcome.next() == null) {
+                            nodeStack.add(null);
+                            return outcome.returned();
+                        }
+                        nextNode = outcome.next();
+                    } else {    // not normalized: the end of the statement
+                        assert nextEOG.size() == 1;
+                        nextNode = nextEOG.getFirst();
+                    }
+                }
+                case Synchronized _ -> {
+                    // the lock has been evaluated before the body
                     assert nextEOG.size() == 1;
                     nextNode = nextEOG.getFirst();
                 }
@@ -702,6 +766,11 @@ public class AbstractInterpretation {
                 }
                 case Cast cast -> {
                     // only numeric conversions change values; reference casts keep the value
+                    if (!valueStack.isEmpty() && exceptionTracker().isTracking()
+                            && !PRIMITIVE_TYPES.contains(cast.getCastType().getName().getLocalName())
+                            && !java.lang.Boolean.TRUE.equals(Value.nullness(valueStack.getLast()))) {
+                        exceptionTracker().exceptionPoint();    // ClassCastException
+                    }
                     if (!valueStack.isEmpty()) {
                         valueStack.set(valueStack.size() - 1,
                                 Value.convertToPrimitive(valueStack.getLast(), cast.getCastType().getName().getLocalName()));
@@ -723,7 +792,12 @@ public class AbstractInterpretation {
                     }
                     throw new JavaLanguageFeatureNotSupportedException("Break not supported yet");
                 }
-                case DoWhile _ -> throw new JavaLanguageFeatureNotSupportedException("DoWhile not supported yet");
+                case DoWhile dw -> {
+                    nextNode = walkDoWhileStatement(dw);
+                    if (nextNode == null) {
+                        return null;
+                    }
+                }
                 default -> throw new IllegalStateException("Unexpected value: " + node);
             }
             assert nextNode != null;
@@ -812,7 +886,12 @@ public class AbstractInterpretation {
             Variable variable = localVariable(ref);
             IJavaObject staticOwner = staticLibraryOwner(ref);
             if (variable != null) {
-                valueStack.add(variable.getValue());
+                // numbers, booleans, chars and strings are immutable: reading them is no change. Objects and arrays can be
+                // changed through the reference, a read is recorded as a change.
+                IValue current = variable.peekValue();
+                boolean immutable = current instanceof INumberValue || current instanceof BooleanValue || current instanceof ICharValue
+                        || current instanceof IStringValue;
+                valueStack.add(immutable ? current : variable.getValue());
             } else if (staticOwner != null) {     // e.g. Integer.MAX_VALUE
                 IValue value = staticOwner.accessField(ref.getName().getLocalName(), expectedType);
                 value.setParentObject(staticOwner);
@@ -849,12 +928,16 @@ public class AbstractInterpretation {
         assert indexLiteral != null;
         IValue ref = valueStack.getLast();
         valueStack.removeLast();    // remove array reference
+        boolean arrayKnown = ref instanceof IJavaArray;
         if (!(ref instanceof IJavaArray)) {
             // array might not be initialized yet
             ref = Value.valueFactory(de.jplag.java_cpg.ai.variables.Type.fromCpgType(se.getArrayExpression().getType()));
             if (!(ref instanceof IJavaArray)) { // cpg error
                 ref = Value.getNewArayValue();
             }
+        }
+        if (exceptionTracker().isTracking() && !(arrayKnown && isInBounds(indexLiteral, (IJavaArray) ref))) {
+            exceptionTracker().exceptionPoint();    // ArrayIndexOutOfBoundsException, NullPointerException
         }
         IValue result = ((IJavaArray) ref).arrayAccess(indexLiteral);
         result.setArrayPosition((IJavaArray) ref, indexLiteral);
@@ -868,6 +951,9 @@ public class AbstractInterpretation {
 
     private void walkMemberCallExpression(@NotNull MemberCall mce) { // adds its value to the value stack
         IValue result;
+        int walkedBefore = exceptionTracker().getWalkedMethodBodies();
+        // the state before the call: a call that throws does not change its receiver
+        List<VariableStore> beforeCall = exceptionTracker().prepareExceptionPoint();
         de.jplag.java_cpg.ai.variables.Type expectedType = de.jplag.java_cpg.ai.variables.Type.fromCpgType(mce.getType());
         if (mce.getArguments().isEmpty()) {     // no arguments
             MemberAccess me = (MemberAccess) nodeStack.getLast();
@@ -958,9 +1044,13 @@ public class AbstractInterpretation {
                 }
             }
         }
+        IValue receiver = valueStack.getLast();
         valueStack.removeLast();    // remove object reference
         if (result == null) {       // if method reference isn't known
             result = Value.valueFactory(de.jplag.java_cpg.ai.variables.Type.fromCpgType(mce.getType()));
+        }
+        if (!beforeCall.isEmpty() && callMayThrow(receiver, mce.getName().getLocalName(), result, walkedBefore)) {
+            exceptionTracker().commit(beforeCall);
         }
         valueStack.add(result);
         nodeStack.removeLast();
@@ -1006,6 +1096,13 @@ public class AbstractInterpretation {
                 variables.addVariable(newVar);
                 nodeStack.removeLast();
             } else {
+                if (((de.fraunhofer.aisec.cpg.graph.declarations.Variable) ds.getDeclarations().get(i))
+                        .getInitializer() instanceof ProblemExpression) {
+                    // CPG does not translate int x = switch (...) {...}: the initializer has no EOG, its value is unknown (the
+                    // value stack holds values of earlier statements)
+                    valueStack.add(Value.valueFactory(expectedType));
+                    nodeStack.addLast(DummyNeighbor.getInstance());
+                }
                 if (valueStack.isEmpty()) {
                     valueStack.add(new VoidValue());
                     nodeStack.addLast(DummyNeighbor.getInstance());
@@ -1035,8 +1132,9 @@ public class AbstractInterpretation {
 
     private Node walkAssignExpression(@NotNull Assign ae) {
         if (!ae.getRhs().isEmpty() && ae.getRhs().getFirst() instanceof ProblemExpression) {
-            // cpg does not properly translate x = switch() {...}
-            throw new CpgErrorException("CPG error: switch expression is not properly translated, cannot analyze assignment expression");
+            // CPG does not translate x = switch (...) {...}: the right side has no EOG, its value is unknown
+            valueStack.add(Value.valueFactory(de.jplag.java_cpg.ai.variables.Type.fromCpgType(ae.getLhs().getFirst().getType())));
+            nodeStack.add(DummyNeighbor.getInstance());
         }
         assert !valueStack.isEmpty();
         if (ae.getLhs().getFirst() instanceof Subscription) {
@@ -1046,7 +1144,7 @@ public class AbstractInterpretation {
             IValue oldValue = valueStack.getLast();
             valueStack.removeLast();
             String compoundOperator = compoundOperator(ae.getOperatorCode());
-            IValue newValue = compoundOperator == null ? rhs : binaryOperation(oldValue, compoundOperator, rhs);
+            IValue newValue = compoundOperator == null ? rhs : checkedBinaryOperation(oldValue, compoundOperator, rhs);
             newValue = Value.convertToPrimitive(newValue, ae.getLhs().getFirst().getType().getName().getLocalName());
             assignToLValue(ae.getLhs().getFirst(), oldValue, newValue);
             // sometimes the value of assign is used after, so leave the assigned value on the stack
@@ -1069,7 +1167,7 @@ public class AbstractInterpretation {
                             de.jplag.java_cpg.ai.variables.Type.TypeEnum.UNKNOWN);
                     IValue oldValue = classVal.accessField((nodeStack.get(nodeStack.size() - 2)).getName().getLocalName(), expectedType);
                     assert oldValue != null;
-                    IValue newValue = Value.convertToPrimitive(binaryOperation(oldValue, compoundOperator, valueStack.getLast()), lhsTypeName);
+                    IValue newValue = Value.convertToPrimitive(checkedBinaryOperation(oldValue, compoundOperator, valueStack.getLast()), lhsTypeName);
                     classVal.changeField((nodeStack.get(nodeStack.size() - 2)).getName().getLocalName(), newValue);
                 } else {
                     classVal.changeField((nodeStack.get(nodeStack.size() - 2)).getName().getLocalName(),
@@ -1078,8 +1176,8 @@ public class AbstractInterpretation {
             } else {
                 String compoundOperator = compoundOperator(ae.getOperatorCode());
                 if (compoundOperator != null) {
-                    variable.setValue(
-                            Value.convertToPrimitive(binaryOperation(variable.getValue(), compoundOperator, valueStack.getLast()), lhsTypeName));
+                    variable.setValue(Value.convertToPrimitive(checkedBinaryOperation(variable.getValue(), compoundOperator, valueStack.getLast()),
+                            lhsTypeName));
                 } else {
                     variable.setValue(copyIfPrimitive(Value.convertToPrimitive(valueStack.getLast(), lhsTypeName)));
                 }
@@ -1428,7 +1526,7 @@ public class AbstractInterpretation {
         assert valueStack.size() >= 2 && !nodeStack.isEmpty();
         String operator = bop.getOperatorCode();
         assert operator != null;
-        IValue result = binaryOperation(valueStack.get(valueStack.size() - 2), operator, valueStack.getLast());
+        IValue result = checkedBinaryOperation(valueStack.get(valueStack.size() - 2), operator, valueStack.getLast());
         assert nodeStack.size() >= 2;
         nodeStack.removeLast();
         nodeStack.removeLast();
@@ -1468,6 +1566,7 @@ public class AbstractInterpretation {
     }
 
     private Node walkThrowExpression(@NotNull Throw te) {
+        exceptionTracker().exceptionPoint();
         // The exception's value (e.g. from a New) is on the stack; discard it.
         if (te.getException() != null && !valueStack.isEmpty()) {
             valueStack.removeLast();
@@ -1680,6 +1779,9 @@ public class AbstractInterpretation {
         IValue result;
         if (rs.getReturnValues().isEmpty() || valueStack.isEmpty()) {
             result = new VoidValue();
+        } else if (rs.getReturnValue() instanceof ProblemExpression problem) {
+            // CPG does not translate return switch (...) {...}: no EOG, the value stack holds values of earlier statements
+            result = Value.valueFactory(de.jplag.java_cpg.ai.variables.Type.fromCpgType(problem.getType()));
         } else {
             result = valueStack.getLast();
             valueStack.removeLast();
@@ -1688,15 +1790,7 @@ public class AbstractInterpretation {
             // we are inside a loop or if statement
             returnStorage.addLast(result);
         } else {
-            // merge other returns
-            for (IValue value : returnStorage) {
-                if (result instanceof NullValue || result instanceof JavaObject javaObject && javaObject.isNull()) {
-                    result = Value.valueFactory(value.getType());
-                    result.setInitialValue();
-                }
-                result.merge(value);
-            }
-            returnStorage.clear();
+            result = mergeStoredReturns(result, rs.getReturnValues().isEmpty());
         }
         nodeStack.add(null);
         return result;
@@ -1866,6 +1960,10 @@ public class AbstractInterpretation {
     private void walkNewExpression(@NotNull New ne) {
         Construction ce = (Construction) nodeStack.getLast();
         Record classNode = (Record) ce.getInstantiates();
+        if (exceptionTracker().isTracking() && (classNode == null || classNode.getConstructors().stream().allMatch(c -> c.getBody() == null))
+                && !NO_THROW_CONSTRUCTIONS.contains(ce.getName().getLocalName()) && !isThrowableName(ce.getName().getLocalName())) {
+            exceptionTracker().exceptionPoint();    // a constructor that is not analyzed
+        }
         List<IValue> arguments = new ArrayList<>();
         nodeStack.removeLast();     // remove Construction
         if (!ce.getArguments().isEmpty()) {
@@ -1899,6 +1997,424 @@ public class AbstractInterpretation {
         nodeStack.add(ne);
     }
 
+    /**
+     * Walks the iterations of a loop body that runs at least once more. The body runs in up to three phases: with
+     * everything unknown to find the variables it changes, then with only those unknown; after the loop they are unknown.
+     * @param loop the loop node.
+     * @param bodyStart the first node of the body.
+     * @param body the body statement.
+     */
+    private void walkLoopIterations(@NotNull Node loop, @NotNull Node bodyStart, @Nullable Node body) {
+        if (recordingChanges.isRecording()) {     // higher level loop wants to know which variables change
+            variables.recordChanges();
+            variables.newScope();
+            walkLoopIteration(loop, bodyStart, body);
+            variables.removeScope();
+            Set<Variable> changedVariables = variables.stopRecordingChanges();
+            setChangedUnknown(changedVariables, variables.getLastChangedFields());
+            return;
+        }
+        VariableStore originalVariables = this.variables;
+        // 1: first loop run: detect variables that change in loop -> run loop with completely unknown variables + record
+        // changes
+        this.variables = new VariableStore(variables);
+        this.object = variables.getThisObject();
+        variables.setEverythingUnknown();
+        variables.recordChanges();
+        recordingChanges.setRecording(true);
+        variables.newScope();
+        List<IValue> returnStorageBefore = returnStorage;
+        returnStorage = new ArrayList<>();
+        walkLoopIteration(loop, bodyStart, body);
+        variables.removeScope();
+        recordingChanges.setRecording(false);
+        Set<Variable> changedVariables = variables.stopRecordingChanges();
+        Set<VariableName> changedFields = variables.getLastChangedFields();
+        // 2: second loop run with only changed variables unknown
+        this.variables = new VariableStore(originalVariables);
+        this.object = variables.getThisObject();
+        setChangedUnknown(changedVariables, changedFields);
+        variables.newScope();
+        returnStorage = returnStorageBefore;
+        walkLoopIteration(loop, bodyStart, body);
+        variables.removeScope();
+        // 3: restore variables and set changed variables to unknown
+        this.variables = originalVariables;
+        this.object = variables.getThisObject();
+        setChangedUnknown(changedVariables, changedFields);
+    }
+
+    /**
+     * Walks one iteration of a loop: the body, then the update and the condition of the loop, whose side effects happen in
+     * every iteration (the iterable of a for each is evaluated once).
+     */
+    private void walkLoopIteration(@NotNull Node loop, @NotNull Node bodyStart, @Nullable Node body) {
+        IValue returned = graphWalker(bodyStart);
+        if (returned != null || nodeStack.isEmpty() || loop instanceof ForEach) {
+            return;
+        }
+        Node next = nodeStack.getLast();
+        if (next != null && isInside(next, loop) && (body == null || !isInside(next, body))) {
+            nodeStack.removeLast();
+            graphWalker(next);      // ends at the loop node, which detects the end of the iteration
+        }
+    }
+
+    /**
+     * Sets the variables and fields of this that changed in a loop or try block to unknown in the current store.
+     */
+    private void setChangedUnknown(@NotNull Set<Variable> changedVariables, @NotNull Set<VariableName> changedFields) {
+        for (Variable variable : changedVariables) {
+            Variable current = variables.getVariable(variable.getName());
+            if (current != null) {
+                current.setToUnknown();
+            }
+        }
+        variables.setFieldsOfThisUnknown(changedFields);
+    }
+
+    /**
+     * Removes the value of a loop condition that is evaluated at the end of an iteration.
+     */
+    private void dropConditionValue(@Nullable Node condition) {
+        if (condition != null && !valueStack.isEmpty()) {
+            valueStack.removeLast();
+            if (!nodeStack.isEmpty()) {
+                nodeStack.removeLast();
+            }
+        }
+    }
+
+    /**
+     * @return whether the node is the root or a node in its AST subtree.
+     */
+    private static boolean isInside(@NotNull Node node, @NotNull Node root) {
+        Node current = node;
+        while (current != null) {
+            if (current == root) {
+                return true;
+            }
+            current = current.getAstParent();
+        }
+        return false;
+    }
+
+    /**
+     * @return whether the walk goes on after the end of the block: the block is not the body of a branch or loop that its
+     * own walker runs, but a nested block, the body of a do while or of a synchronized statement.
+     */
+    private static boolean continuesAfterBlock(@NotNull Block block) {
+        Node parent = block.getAstParent();
+        if (parent instanceof DoWhile || parent instanceof Synchronized) {
+            return true;
+        }
+        // blocks in a switch body are the cases, the switch walker runs them
+        return parent instanceof Block outer && !(outer.getAstParent() instanceof Switch);
+    }
+
+    /**
+     * The do while body has run once when the walk reaches the DoWhile node after the condition.
+     */
+    @Nullable
+    private Node walkDoWhileStatement(@NotNull DoWhile doWhile) {
+        List<Node> nextEOG = doWhile.getNextEOG();
+        if (lastVisitedLoopOrIf.contains(doWhile)) {    // the end of an iteration
+            dropConditionValue(doWhile.getCondition());
+            nodeStack.add(null);
+            return null;
+        }
+        if (nextEOG.size() == 1) {     // a constant false condition: CPG has no edge back to the body
+            dropConditionValue(doWhile.getCondition());
+            return nextEOG.getFirst();
+        }
+        if (nextEOG.size() != 2) {
+            throw new CpgErrorException("Expected 2 successors of a do while after EOG normalization, found: " + nextEOG.size());
+        }
+        lastVisitedLoopOrIf.addLast(doWhile);
+        if (valueStack.isEmpty() || !(valueStack.getLast() instanceof BooleanValue)) {
+            if (!valueStack.isEmpty()) {
+                valueStack.removeLast();
+            }
+            valueStack.add(new BooleanValue());
+        }
+        BooleanValue condition = (BooleanValue) valueStack.getLast();
+        valueStack.removeLast();
+        nodeStack.removeLast();
+        if (!condition.getInformation() || condition.getValue()) {     // more iterations
+            walkLoopIterations(doWhile, nextEOG.getFirst(), doWhile.getStatement());
+        }
+        lastVisitedLoopOrIf.removeLast();
+        return nextEOG.getLast();
+    }
+
+    /**
+     * Primitive type names: casts to them convert numbers and cannot throw.
+     */
+    private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double", "boolean");
+
+    /**
+     * Library classes whose constructors cannot throw when called without invalid arguments.
+     */
+    private static final Set<String> NO_THROW_CONSTRUCTIONS = Set.of("Object", "StringBuilder", "ArrayList", "LinkedList", "HashMap", "HashSet",
+            "TreeMap", "TreeSet", "LinkedHashMap", "LinkedHashSet", "ArrayDeque", "Random");
+
+    /**
+     * Library methods that cannot throw on a receiver that is not null: string queries, printing, Math functions.
+     */
+    private static final Set<String> NO_THROW_METHODS = Set.of("length", "isEmpty", "isBlank", "equals", "equalsIgnoreCase", "contentEquals",
+            "contains", "startsWith", "endsWith", "indexOf", "lastIndexOf", "toUpperCase", "toLowerCase", "trim", "strip", "hashCode", "toString",
+            "concat", "compareTo", "compareToIgnoreCase", "toCharArray", "print", "println", "max", "min", "abs", "sqrt", "pow", "floor", "ceil",
+            "round", "random", "signum", "hypot", "cbrt", "log", "log10", "exp", "sin", "cos", "tan", "toRadians", "toDegrees", "size");
+
+    @NotNull
+    private ExceptionTracker exceptionTracker() {
+        return recordingChanges.getExceptionTracker();
+    }
+
+    /**
+     * @return whether a call can throw: a call of a method that is not analyzed (no body walked), or of a library method
+     * that is not known not to throw. Null receivers throw. A library call with a known result had valid arguments.
+     */
+    private boolean callMayThrow(@NotNull IValue receiver, @NotNull String name, @NotNull IValue result, int walkedBefore) {
+        if (java.lang.Boolean.TRUE.equals(Value.nullness(receiver))) {
+            return true;    // NullPointerException
+        }
+        if (receiver instanceof JavaObject && !(receiver instanceof de.jplag.java_cpg.ai.variables.objects.ISpecialObject)) {
+            return exceptionTracker().getWalkedMethodBodies() == walkedBefore;     // analyzed if a body was walked
+        }
+        if (NO_THROW_METHODS.contains(name)) {
+            return false;
+        }
+        boolean knownResult = result instanceof INumberValue number && number.getInformation()
+                || result instanceof BooleanValue bool && bool.getInformation() || result instanceof IStringValue string && string.getInformation();
+        return !knownResult;
+    }
+
+    /**
+     * @return whether the index is in the bounds of the array.
+     */
+    private static boolean isInBounds(@NotNull INumberValue index, @NotNull IJavaArray array) {
+        IValue length = array.accessField("length", new de.jplag.java_cpg.ai.variables.Type(de.jplag.java_cpg.ai.variables.Type.TypeEnum.INT));
+        if (!(length instanceof INumberValue)) {
+            return false;
+        }
+        return isTrue(index.binaryOperation(">=", Value.valueFactory(0))) && isTrue(index.binaryOperation("<", length));
+    }
+
+    private static boolean isTrue(IValue value) {
+        return value instanceof BooleanValue bool && bool.getInformation() && bool.getValue();
+    }
+
+    /**
+     * @return whether a dimension of the new array on the value stack can be negative.
+     */
+    private boolean mayHaveNegativeDimension(@NotNull ArrayConstruction construction) {
+        int dimensions = construction.getDimensions().size();
+        for (int i = 1; i <= dimensions && i <= valueStack.size(); i++) {
+            IValue dimension = valueStack.get(valueStack.size() - i);
+            if (dimension instanceof INumberValue && !isTrue(dimension.binaryOperation(">=", Value.valueFactory(0)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isThrowableName(@NotNull String name) {
+        return name.endsWith("Exception") || name.endsWith("Error") || name.equals("Throwable");
+    }
+
+    /**
+     * {@link #binaryOperation}, and an exception point for an integer division or remainder by a divisor that can be zero.
+     */
+    @NotNull
+    private IValue checkedBinaryOperation(@NotNull IValue left, @NotNull String operator, @NotNull IValue right) {
+        if (exceptionTracker().isTracking() && (operator.equals("/") || operator.equals("%")) && isIntegral(left) && isIntegral(right)
+                && !isTrue(right.binaryOperation("!=", Value.valueFactory(0)))) {
+            exceptionTracker().exceptionPoint();    // ArithmeticException
+        }
+        return binaryOperation(left, operator, right);
+    }
+
+    private static boolean isIntegral(@NotNull IValue value) {
+        de.jplag.java_cpg.ai.variables.Type.TypeEnum type = value.getType().getTypeEnum();
+        return type == de.jplag.java_cpg.ai.variables.Type.TypeEnum.INT || type == de.jplag.java_cpg.ai.variables.Type.TypeEnum.LONG
+                || type == de.jplag.java_cpg.ai.variables.Type.TypeEnum.CHAR;
+    }
+
+    /**
+     * Dynamic dispatch: the method that a call of the given method runs on the object of this interpretation, the most
+     * specific override in its class and superclasses. CPG lists the candidates of a call in no fixed order (an interface
+     * default method or its override).
+     */
+    @NotNull
+    private Method dispatch(@NotNull Method method) {
+        if (method.isStatic() || objectClass == null) {
+            return method;
+        }
+        Record current = objectClass;
+        Set<Record> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (current != null && seen.add(current)) {
+            if (current == method.getRecordDeclaration()) {
+                return method;
+            }
+            for (Method candidate : current.getMethods()) {
+                if (!candidate.isStatic() && candidate.getName().getLocalName().equals(method.getName().getLocalName())
+                        && sameParameterTypes(candidate, method)) {
+                    return candidate;
+                }
+            }
+            current = superClass(current);
+        }
+        return method;
+    }
+
+    private static boolean sameParameterTypes(@NotNull Method a, @NotNull Method b) {
+        if (a.getParameters().size() != b.getParameters().size()) {
+            return false;
+        }
+        for (int i = 0; i < a.getParameters().size(); i++) {
+            if (!a.getParameters().get(i).getType().getName().equals(b.getParameters().get(i).getType().getName())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @return the superclass of the class (not an interface), null if there is none or it is not part of the analyzed code.
+     */
+    @Nullable
+    private static Record superClass(@NotNull Record record) {
+        List<Type> superClassTypes = record.getSuperClasses();
+        return record.getSuperTypeDeclarations().stream().filter(x -> superClassTypes.stream().anyMatch(t -> x.toType().equals(t))).findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * The result of walking a try statement.
+     * @param next the node after the try statement, null if no path reaches it.
+     * @param returned the returned value when no path reaches the node after the try statement, null after a throw.
+     */
+    private record TryOutcome(@Nullable Node next, @Nullable IValue returned) {
+    }
+
+    /**
+     * Walks a try statement whose Try node comes first (see {@link EogNormalizer}). The catch clauses start with the join
+     * of the states at the points of the try block where an exception can be thrown ({@link ExceptionTracker}); exception
+     * types are not modeled. The finally block runs on every path.
+     */
+    @NotNull
+    private TryOutcome walkTryStatement(@NotNull Try tryStatement) {
+        Node entry = tryStatement.getNextEOG().getFirst();
+        Block tryBlock = tryStatement.getTryBlock();
+        // the successor of the try block: the start of the finally block or the code after the try statement
+        Node afterTryBlock = tryBlock == null || tryBlock.getNextEOG().size() != 1 ? null : tryBlock.getNextEOG().getFirst();
+        List<CatchClause> catchClauses = tryStatement.getCatchClauses().stream().filter(clause -> clause.getNextEOG().size() == 1).toList();
+        VariableStore originalVariables = variables;
+        lastVisitedLoopOrIf.addLast(tryStatement);     // returns inside are collected like returns inside branches
+        ExceptionTracker.TryContext context = catchClauses.isEmpty() ? null
+                : exceptionTracker().enter(() -> this.variables, variables.getCurrentScopeIndex(), variables.getFrameStart());
+        variables.newScope();
+        boolean tryCompletes;
+        try {
+            tryCompletes = walkCompletes(entry);
+        } finally {
+            if (context != null) {
+                exceptionTracker().exit(context);
+            }
+        }
+        variables.removeScope();
+        // the catch clauses start with the states where an exception can be thrown, they do not run if there is none
+        VariableStore exceptionState = context == null ? null : context.getExceptionState();
+        List<VariableStore> completedCatches = new ArrayList<>();
+        for (CatchClause catchClause : exceptionState == null ? List.<CatchClause>of() : catchClauses) {
+            this.variables = new VariableStore(exceptionState);
+            this.object = variables.getThisObject();
+            variables.newScope();
+            de.fraunhofer.aisec.cpg.graph.declarations.Variable parameter = catchClause.getParameter();
+            if (parameter != null) {
+                variables.addVariable(new Variable(new VariableName(parameter.getName().toString()),
+                        Value.valueFactory(de.jplag.java_cpg.ai.variables.Type.fromCpgType(parameter.getType()))));
+            }
+            boolean completes = walkCompletes(catchClause);
+            variables.removeScope();
+            if (completes) {
+                completedCatches.add(variables);
+            }
+        }
+        this.variables = originalVariables;
+        this.object = variables.getThisObject();
+        boolean completes = tryCompletes || !completedCatches.isEmpty();
+        if (!tryCompletes && !completedCatches.isEmpty()) {
+            originalVariables.assignFrom(completedCatches.removeFirst());
+        }
+        for (VariableStore catchVariables : completedCatches) {
+            originalVariables.merge(catchVariables);
+        }
+        this.object = variables.getThisObject();
+        lastVisitedLoopOrIf.removeLast();
+        Node continuation = afterTryBlock;
+        if (tryStatement.getFinallyBlock() != null && afterTryBlock != null) {
+            variables.newScope();
+            IValue returned = graphWalker(afterTryBlock);
+            variables.removeScope();
+            continuation = nodeStack.isEmpty() ? null : nodeStack.removeLast();
+            if (returned != null) {     // a return in the finally block
+                return new TryOutcome(null, returned);
+            }
+        }
+        if (!completes || continuation == null) {
+            return new TryOutcome(null, returnOfEndedPaths());
+        }
+        return new TryOutcome(continuation, null);
+    }
+
+    /**
+     * Walks a block of a try statement.
+     * @return whether the walk reaches the end of the block (no return or throw).
+     */
+    private boolean walkCompletes(@NotNull Node start) {
+        IValue returned = graphWalker(start);
+        Node next = nodeStack.isEmpty() ? null : nodeStack.removeLast();
+        return returned == null && next != null;
+    }
+
+    /**
+     * @return the value to return when all paths of a statement have ended: null if none returned (all threw).
+     */
+    @Nullable
+    private IValue returnOfEndedPaths() {
+        if (returnStorage.isEmpty()) {
+            return null;
+        }
+        if (!lastVisitedLoopOrIf.isEmpty()) {
+            return returnStorage.getLast();     // stays collected for the enclosing statement
+        }
+        return mergeStoredReturns(returnStorage.removeLast(), false);
+    }
+
+    /**
+     * Merges the collected returns into the result and clears them.
+     * @param withoutValue whether the result comes from a return without value: the one that CPG adds at the end of a
+     * method, unreachable in a method that returns a value.
+     */
+    @NotNull
+    private IValue mergeStoredReturns(@NotNull IValue result, boolean withoutValue) {
+        if (withoutValue && result instanceof VoidValue && !returnStorage.isEmpty() && !(returnStorage.getFirst() instanceof VoidValue)) {
+            // the implicit return that CPG adds at the end of a method, unreachable in a method that returns a value
+            result = returnStorage.removeFirst();
+        }
+        for (IValue value : returnStorage) {
+            if (result instanceof NullValue || result instanceof JavaObject javaObject && javaObject.isNull()) {
+                result = Value.valueFactory(value.getType());
+                result.setInitialValue();
+            }
+            result.merge(value);
+        }
+        returnStorage.clear();
+        return result;
+    }
+
     @Nullable
     private Node walkWhileStatement(@NotNull While ws) {
         Node nextNode;
@@ -1906,6 +2422,8 @@ public class AbstractInterpretation {
         assert nextEOG.size() == 2;
         // detect infinite loops when no Block inserted by cpg
         if (!lastVisitedLoopOrIf.isEmpty() && lastVisitedLoopOrIf.contains(ws)) {
+            // the end of an iteration: the condition was evaluated again for its side effects
+            dropConditionValue(ws.getCondition());
             nodeStack.add(null);
             return null;
         }
@@ -1920,57 +2438,7 @@ public class AbstractInterpretation {
         valueStack.removeLast();
         nodeStack.removeLast();
         if (!condition.getInformation() || condition.getValue()) {  // run body if the condition is true or unknown
-            if (recordingChanges.isRecording()) {     // higher level loop wants to know which variables change
-                variables.recordChanges();
-                variables.newScope();
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                Set<Variable> changedVariables = variables.stopRecordingChanges();
-                Set<VariableName> changedFields = variables.getLastChangedFields();
-                for (Variable variable : changedVariables) {
-                    if (variables.getVariable(variable.getName()) != null) {
-                        variables.getVariable(variable.getName()).setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-            } else {
-                VariableStore originalVariables = this.variables;
-                // 1: first loop run: detect variables that change in loop -> run loop with completely unknown variables + record
-                // changes
-                this.variables = new VariableStore(variables);
-                variables.setEverythingUnknown();
-                variables.recordChanges();
-                recordingChanges.setRecording(true);
-                variables.newScope();
-                List<IValue> returnStorageBefore = returnStorage;
-                returnStorage = new ArrayList<>();
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                recordingChanges.setRecording(false);
-                Set<Variable> changedVariables = variables.stopRecordingChanges();
-                Set<VariableName> changedFields = variables.getLastChangedFields();
-                // 2: second loop run with only changed variables unknown
-                this.variables = new VariableStore(originalVariables);
-                for (Variable variable : changedVariables) {
-                    if (variables.getVariable(variable.getName()) != null) {
-                        variables.getVariable(variable.getName()).setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-                variables.newScope();
-                returnStorage = returnStorageBefore;
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                // 3: restore variables and set changed variables to unknown
-                this.variables = originalVariables;
-                this.object = variables.getThisObject();
-                for (Variable variable : changedVariables) {
-                    if (variables.getVariable(variable.getName()) != null) {
-                        Objects.requireNonNull(variables.getVariable(variable.getName())).setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-            }
+            walkLoopIterations(ws, nextEOG.getFirst(), ws.getStatement());
         } else if (!recordingChanges.isRecording()) {
             // Dead code detected, loop never runs
             scheduleLoopRemoval(ws, ws.getCondition());
@@ -1989,6 +2457,8 @@ public class AbstractInterpretation {
         assert nextEOG.size() == 2;
         // detect infinite loops when no Block inserted by cpg
         if (!lastVisitedLoopOrIf.isEmpty() && lastVisitedLoopOrIf.contains(ws)) {
+            // the end of an iteration: the condition was evaluated again for its side effects
+            dropConditionValue(ws.getCondition());
             nodeStack.add(null);
             return null;
         }
@@ -2003,87 +2473,7 @@ public class AbstractInterpretation {
         valueStack.removeLast();
         nodeStack.removeLast();
         if (!condition.getInformation() || condition.getValue()) {  // run body if the condition is true or unknown
-            if (recordingChanges.isRecording()) {     // higher level loop wants to know which variables change
-                variables.recordChanges();
-                variables.newScope();
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                Set<Variable> changedVariables = variables.stopRecordingChanges();
-                Set<VariableName> changedFields = variables.getLastChangedFields();
-                for (Variable variable : changedVariables) {
-                    variables.getVariable(variable.getName()).setToUnknown();
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-            } else {
-                VariableStore originalVariables = this.variables;
-                // 1: first loop run: detect variables that change in loop -> run loop with completely unknown variables + record
-                // changes
-                this.variables = new VariableStore(variables);
-                variables.setEverythingUnknown();
-                variables.recordChanges();
-                recordingChanges.setRecording(true);
-                variables.newScope();
-                List<IValue> returnStorageBefore = returnStorage;
-                returnStorage = new ArrayList<>();
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                recordingChanges.setRecording(false);
-                Set<Variable> changedVariables = variables.stopRecordingChanges();
-                Set<VariableName> changedFields = variables.getLastChangedFields();
-                // 2: second loop run with only changed variables unknown
-                this.variables = new VariableStore(originalVariables);
-                for (Variable variable : changedVariables) {
-                    if (variables.getVariable(variable.getName()) != null) {
-                        variables.getVariable(variable.getName()).setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-                // for loop special: iteration variable also unknown
-                if (ws.getIterationStatement() != null) {
-                    Variable iterVar;
-                    if (ws.getIterationStatement() instanceof UnaryOperator unaryOperator) {
-                        iterVar = variables.getVariable(new VariableName(unaryOperator.getInput().getName().toString()));
-                    } else if (ws.getIterationStatement() instanceof Assign assignExpression) {
-                        assert assignExpression.getLhs().size() == 1;
-                        iterVar = variables.getVariable(new VariableName(assignExpression.getLhs().getFirst().getName().toString()));
-                    } else if (ws.getIterationStatement() instanceof ExpressionList) {
-                        throw new JavaLanguageFeatureNotSupportedException(" Expression List in for each not supported yet.");
-                    } else {
-                        throw new IllegalStateException();
-                    }
-                    if (iterVar != null) {
-                        iterVar.setToUnknown();
-                    }
-                }
-                variables.newScope();
-                returnStorage = returnStorageBefore;
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                // 3: restore variables and set changed variables to unknown
-                this.variables = originalVariables;
-                this.object = variables.getThisObject();
-                for (Variable variable : changedVariables) {
-                    if (variables.getVariable(variable.getName()) != null) {
-                        Objects.requireNonNull(variables.getVariable(variable.getName())).setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-                // for loop special: iteration variable also unknown
-                if (ws.getIterationStatement() != null) {
-                    Variable iterVar;
-                    if (ws.getIterationStatement() instanceof UnaryOperator unaryOperator) {
-                        iterVar = variables.getVariable(new VariableName(unaryOperator.getInput().getName().toString()));
-                    } else if (ws.getIterationStatement() instanceof Assign assignExpression) {
-                        assert assignExpression.getLhs().size() == 1;
-                        iterVar = variables.getVariable(new VariableName(assignExpression.getLhs().getFirst().getName().toString()));
-                    } else {
-                        throw new IllegalStateException();
-                    }
-                    if (iterVar != null) {
-                        iterVar.setToUnknown();
-                    }
-                }
-            }
+            walkLoopIterations(ws, nextEOG.getFirst(), ws.getStatement());
         } else if (!recordingChanges.isRecording()) {
             // Dead code detected, loop never runs
             scheduleLoopRemoval(ws, ws.getInitializerStatement(), ws.getCondition());
@@ -2135,56 +2525,7 @@ public class AbstractInterpretation {
                 visitedLinesRecorder.recordDetectedDeadLines(fes.getStatement());
             }
         } else {
-            if (recordingChanges.isRecording()) {     // higher level loop wants to know which variables change
-                variables.recordChanges();
-                variables.newScope();
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                Set<Variable> changedVariables = variables.stopRecordingChanges();
-                Set<VariableName> changedFields = variables.getLastChangedFields();
-                for (Variable variable : changedVariables) {
-                    Objects.requireNonNull(variables.getVariable(variable.getName())).setToUnknown();
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-            } else {
-                VariableStore originalVariables = this.variables;
-                // 1: first loop run: detect variables that change in loop -> run loop with completely unknown variables + record
-                // changes
-                this.variables = new VariableStore(variables);
-                variables.setEverythingUnknown();
-                variables.recordChanges();
-                recordingChanges.setRecording(true);
-                variables.newScope();
-                List<IValue> returnStorageBefore = returnStorage;
-                returnStorage = new ArrayList<>();
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                recordingChanges.setRecording(false);
-                Set<Variable> changedVariables = variables.stopRecordingChanges();
-                Set<VariableName> changedFields = variables.getLastChangedFields();
-                // 2: second loop run with only changed variables unknown
-                this.variables = new VariableStore(originalVariables);
-                for (Variable variable : changedVariables) {
-                    if (variables.getVariable(variable.getName()) != null) {
-                        Objects.requireNonNull(variables.getVariable(variable.getName())).setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-                variables.newScope();
-                returnStorage = returnStorageBefore;
-                graphWalker(nextEOG.getFirst());
-                variables.removeScope();
-                // 3: restore variables and set changed variables to unknown
-                this.variables = originalVariables;
-                this.object = variables.getThisObject();
-                for (Variable variable : changedVariables) {
-                    Variable variable2 = variables.getVariable(variable.getName());
-                    if (variable2 != null) {
-                        variable2.setToUnknown();
-                    }
-                }
-                variables.setFieldsOfThisUnknown(changedFields);
-            }
+            walkLoopIterations(fes, nextEOG.getFirst(), fes.getStatement());
         }
         // continue with the next node after for each
         lastVisitedLoopOrIf.removeLast();
@@ -2345,6 +2686,7 @@ public class AbstractInterpretation {
         if (method == null) {
             return Value.valueFactory(expectedType);
         }
+        method = dispatch(method);
         if (method.getBody() == null) {     // cpg has lost the method body -> try to restore
             assert method.getRecordDeclaration() != null;
             method = (Method) restoreFunctionDeclaration(method.getRecordDeclaration(), method,
@@ -2387,10 +2729,12 @@ public class AbstractInterpretation {
             IValue result;
             assert method.getNextEOG().size() <= 1;
             if (method.getNextEOG().size() == 1) {
+                exceptionTracker().methodBodyWalked();
                 if (continueOnError) {
                     try {
                         result = graphWalker(method.getNextEOG().getFirst());
                     } catch (Exception _) {
+                        exceptionTracker().exceptionPoint();
                         variables.setEverythingUnknown();
                         result = Value.valueFactory(expectedType);
                     }
