@@ -3,10 +3,8 @@ package de.jplag.java_cpg.ai.variables.values;
 import java.util.List;
 
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
-import de.jplag.java_cpg.ai.AbstractInterpretation;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.Variable;
 
@@ -18,7 +16,7 @@ import de.jplag.java_cpg.ai.variables.Variable;
 public interface IJavaObject extends IValue {
 
     /**
-     * Calls a method on this object. The method is performed inside the abstract interpretation of this object.
+     * Calls a method of a modelled library class on this object.
      * @param methodName the name of the method to call.
      * @param paramVars the parameters to pass to the method.
      * @param method the cpg method declaration node.
@@ -49,17 +47,6 @@ public interface IJavaObject extends IValue {
      * @param field the variable representing this object field.
      */
     void setField(@NotNull Variable field);
-
-    /**
-     * Sets the abstract interpretation this object belongs to.
-     * @param abstractInterpretation the abstract interpretation this object belongs to.
-     */
-    void setAbstractInterpretation(@Nullable AbstractInterpretation abstractInterpretation);
-
-    /**
-     * @return true if this object has an abstract interpretation assigned.
-     */
-    boolean hasAbstractInterpretation();
 
     /**
      * @return whether the object is known to be null.

@@ -634,6 +634,9 @@ public abstract class Value implements IValue {
         if (value instanceof INumberValue || value instanceof BooleanValue) {
             return java.lang.Boolean.FALSE;     // primitives (chars are numbers)
         }
+        if (value instanceof ReferenceValue reference) {
+            return reference.isNull() ? java.lang.Boolean.TRUE : reference.mayBeNull() ? null : java.lang.Boolean.FALSE;
+        }
         if (value instanceof de.jplag.java_cpg.ai.variables.objects.ISpecialObject) {
             return null;
         }

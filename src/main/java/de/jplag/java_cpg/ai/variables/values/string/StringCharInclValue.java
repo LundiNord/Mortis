@@ -99,6 +99,13 @@ public class StringCharInclValue extends JavaObject implements IStringValue {
         }
     }
 
+    /**
+     * @return whether both strings have the same certain and the same possible characters.
+     */
+    public boolean hasSameCharacters(@NotNull StringCharInclValue other) {
+        return Objects.equals(certainContained, other.certainContained) && maybeContained.equals(other.maybeContained);
+    }
+
     @NotNull
     private static BitSet charsOf(@NotNull String value) {
         BitSet chars = new BitSet();

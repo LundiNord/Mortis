@@ -2,9 +2,6 @@
 
 For debug, please run with `-ea` JVM flag.
 
-**For now a lot of methods have a default switch case that throws an exception.
-They will later be replaced with a default case that sets the value to unknown and returns an unknown value.**
-
 All inputted code must be syntactically correct Java code that compiles without errors.
 
 ## Build
@@ -18,29 +15,34 @@ The AiPass analyzes the whole cpg translation result.
 The AiMethodPass analyzes every single method from a translation result independently.
 Both of them use the AbstractInterpretation class, which is the main class in this module.
 
-## Explicitly not supported language features
+The analysis executes the syntax tree of the program on abstract values. `Interpreter` is the core, it uses
+`StatementInterpreter`, `ExpressionInterpreter`, `CallInterpreter` (methods, constructors, lambdas, static initializers)
+and `LibraryInterpreter` (everything from the Java library). The `State` holds the local variables and all objects
+(`HeapObject`); variables hold references to them, so that two variables can share an object. Where paths of the program
+meet, their states are joined; loops and recursion are repeated until the state does not change anymore.
 
-Using one of these features stops the analysis with a `JavaLanguageFeatureNotSupportedException`:
+## Supported language features
 
-- System.exit calls
-- `continue`, and `break` in loops, in classic `case X:` switches and with labels (arrow switches `case X ->` are supported)
-- the conditional operator `a ? b : c`
-- Iterators
-- Comparator objects (`new Comparator<>() {...}`)
+The goal is to never report code as dead that Java can execute. Where the analysis does not know what happens, it continues
+with unknown values, so that it finds less dead code but does not report live code.
 
-Modeled imprecisely, but without reporting live code as dead:
+Only approximated, the analysis finds less dead code there:
 
-- exception types are not modeled: a catch clause runs if its try block reaches a point where an exception can be thrown
-  (a `throw`, also in a called method, a library call, an array access, an integer division, a cast), starting with the
-  state at these points; a try block without such a point skips its catch clauses
-- switch expressions (`int r = switch ...`) give an unknown value
-- lambdas, method references and streams give unknown values
-- recursion gives unknown values
+- the bodies of `switch` expressions, local classes and enum constants, and other code that the CPG does not translate: only
+  the variables they assign and the methods they call are considered, and their result is unknown
+- library classes without a model: their results are unknown, and they may call every method of the objects they get
+- collections other than lists and queues (maps, sets, streams, `Optional`): the objects in them are known, but not which
+  one is returned
+- objects created in a loop or by recursion: only the newest one is tracked separately, the older ones together
+- values that change in a loop become unknown
+- code in other threads: the fields it writes are unknown everywhere
+- reflection: every method of the program may be called
 
 Not modeled:
 
-- a `NullPointerException` is only considered where the receiver is known to be null: a value that may be null is
-  treated like one that is not
+- `OutOfMemoryError` and other errors of the virtual machine, except for a `StackOverflowError` of a recursion
+- files, system properties and similar influences can change results of the library, but not call code of the program
+- when single methods are analyzed (AiMethodPass), every field and parameter is unknown
 
 Input requirements:
 

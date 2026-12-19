@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.jplag.java_cpg.ai.variables.Type;
@@ -252,6 +253,11 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
     @Override
     public void setInitialValue() {
         length = null;
+    }
+
+    @Nullable
+    public Type getInnerType() {
+        return innerType;
     }
 
 }

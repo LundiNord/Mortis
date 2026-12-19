@@ -10,7 +10,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
-import de.jplag.java_cpg.ai.AbstractInterpretation;
 import de.jplag.java_cpg.ai.variables.ChangeRecorder;
 import de.jplag.java_cpg.ai.variables.Scope;
 import de.jplag.java_cpg.ai.variables.Type;
@@ -29,25 +28,10 @@ public class JavaObject extends Value implements IJavaObject {
     // ToDo: save type of the object (class name)
     @Nullable
     private Scope fields;       // fields == null => object null
-    @Nullable
-    private AbstractInterpretation abstractInterpretation;  // the abstract interpretation engine for this object
 
-    private JavaObject(@Nullable Scope fields, @Nullable AbstractInterpretation abstractInterpretation, @NotNull Type type) {
+    private JavaObject(@Nullable Scope fields, @NotNull Type type) {
         super(new Type(Type.TypeEnum.OBJECT));
         this.fields = fields;
-        this.abstractInterpretation = abstractInterpretation;
-    }
-
-    /**
-     * Constructor for a Java object with an abstract interpretation engine and no info.
-     * @param abstractInterpretation the abstract interpretation engine where methods will be executed.
-     * @param type the type of the object; used for type checking.
-     */
-    public JavaObject(@NotNull AbstractInterpretation abstractInterpretation, @NotNull Type type) {
-        super(new Type(Type.TypeEnum.OBJECT));
-        this.fields = new Scope();
-        this.abstractInterpretation = abstractInterpretation;
-        abstractInterpretation.setRelatedObject(this);
     }
 
     /**
@@ -68,10 +52,7 @@ public class JavaObject extends Value implements IJavaObject {
      * @return null if the method is not known.
      */
     public IValue callMethod(@NotNull String methodName, List<IValue> paramVars, Method method, @NotNull Type expectedType) {
-        if (abstractInterpretation == null || abstractInterpretation.isMethodAnalysisMode()) {
-            return Value.valueFactory(expectedType);
-        }
-        return abstractInterpretation.runMethod(methodName, paramVars, method, expectedType);
+        return Value.valueFactory(expectedType);    // the interpreter runs the methods of the program itself
     }
 
     /**
@@ -147,23 +128,6 @@ public class JavaObject extends Value implements IJavaObject {
         this.fields.addVariable(field);
     }
 
-    /**
-     * Sets the abstract interpretation engine for this object. If you call methods on this object, this engine will be used
-     * for execution.
-     * @param abstractInterpretation the abstract interpretation engine or null.
-     */
-    public void setAbstractInterpretation(@Nullable AbstractInterpretation abstractInterpretation) {
-        this.abstractInterpretation = abstractInterpretation;
-        if (abstractInterpretation != null) {
-            abstractInterpretation.setRelatedObject(this);
-        }
-    }
-
-    @Override
-    public boolean hasAbstractInterpretation() {
-        return this.abstractInterpretation != null;
-    }
-
     @Override
     public boolean isNull() {
         return fields == null;
@@ -224,12 +188,12 @@ public class JavaObject extends Value implements IJavaObject {
     @NotNull
     public JavaObject copy(Map<JavaObject, JavaObject> copiedObjects) {
         if (fields == null) {
-            return new JavaObject(null, this.abstractInterpretation, this.getType());
+            return new JavaObject(null, this.getType());
         }
         if (copiedObjects.containsKey(this)) {
             return copiedObjects.get(this);
         }
-        JavaObject newObject = new JavaObject(new Scope(), this.abstractInterpretation, this.getType());
+        JavaObject newObject = new JavaObject(new Scope(), this.getType());
         copiedObjects.put(this, newObject);
         newObject.fields = new Scope(this.fields, copiedObjects);
         return newObject;

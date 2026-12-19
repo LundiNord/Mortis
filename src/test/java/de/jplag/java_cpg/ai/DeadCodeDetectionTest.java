@@ -14,7 +14,6 @@ import java.util.concurrent.ExecutionException;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import de.fraunhofer.aisec.cpg.ConfigurationException;
@@ -165,7 +164,6 @@ class DeadCodeDetectionTest {
     /**
      * simple switch test
      */
-    @Disabled("Disabled due to containing break statements not yet supported")
     @Test
     void testSwitch() throws ParsingException, InterruptedException {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/switch");
@@ -309,7 +307,7 @@ class DeadCodeDetectionTest {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/enum");
         JavaObject main = getMainObject(interpretation);
         assertEquals(400, ((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getValue());
-        assertFalse(((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getInformation());
+        assertEquals(100, ((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getValue());
     }
 
     /**
@@ -336,7 +334,6 @@ class DeadCodeDetectionTest {
      * Test the programming course final project: QueensFarming.
      */
     @Test
-    @Disabled("Disabled due to containing break statements not yet supported")
     void testQueensFarming() throws ParsingException, InterruptedException {
         Value.setUsedIntAiType(IntAiType.DEFAULT);
         AbstractInterpretation interpretation = interpretFromResource("java/ai/complex");
@@ -358,7 +355,6 @@ class DeadCodeDetectionTest {
     /**
      * simple break statement test.
      */
-    @Disabled("Disabled due to containing break statements not yet supported")
     @Test
     void testBreak() throws ParsingException, InterruptedException {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/break");
@@ -427,7 +423,6 @@ class DeadCodeDetectionTest {
      * simple test for ConditionalExpressions (a?b:c).
      */
     @Test
-    @Disabled("Disabled due to ConditionalExpressions not yet supported")
     void testConditional() throws ParsingException, InterruptedException {
         Value.setUsedIntAiType(IntAiType.DEFAULT);
         Value.setUsedFloatAiType(FloatAiType.DEFAULT);
@@ -468,7 +463,8 @@ class DeadCodeDetectionTest {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/nestedWhile");
         JavaObject main = getMainObject(interpretation);
         assertFalse(((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getInformation());
-        assertEquals(1, ((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getValue());
+        // the loop never ends: the assignments after it are not executed
+        assertFalse(((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getInformation());
     }
 
     /**
@@ -515,7 +511,7 @@ class DeadCodeDetectionTest {
         AbstractInterpretation interpretation = interpretFromResource("java/ai/returnInWhile");
         JavaObject main = getMainObject(interpretation);
         assertFalse(((INumberValue) main.accessField("result", new Type(Type.TypeEnum.INT))).getInformation());          // x
-        assertFalse(((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getInformation());          // y
+        assertEquals(200, ((INumberValue) main.accessField("result2", new Type(Type.TypeEnum.INT))).getValue()); // y
         assertEquals(25, ((INumberValue) main.accessField("result3", new Type(Type.TypeEnum.INT))).getValue()); // z
     }
 

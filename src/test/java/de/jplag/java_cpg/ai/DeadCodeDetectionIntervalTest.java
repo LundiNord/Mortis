@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import de.jplag.java_cpg.ParsingException;
@@ -93,7 +92,6 @@ class DeadCodeDetectionIntervalTest {
      * Test the programming course final project: QueensFarming.
      */
     @Test
-    @Disabled("Disabled due to containing break statements not yet supported")
     void testQueensFarming() throws ParsingException, InterruptedException {
         Value.setUsedIntAiType(IntAiType.INTERVALS);
         AbstractInterpretation interpretation = interpretFromResource("java/ai/complex");

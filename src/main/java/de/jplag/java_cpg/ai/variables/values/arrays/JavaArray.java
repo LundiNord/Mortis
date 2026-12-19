@@ -18,6 +18,7 @@ import de.jplag.java_cpg.ai.variables.values.BooleanValue;
 import de.jplag.java_cpg.ai.variables.values.IJavaObject;
 import de.jplag.java_cpg.ai.variables.values.IValue;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
+import de.jplag.java_cpg.ai.variables.values.ReferenceValue;
 import de.jplag.java_cpg.ai.variables.values.Value;
 import de.jplag.java_cpg.ai.variables.values.VoidValue;
 import de.jplag.java_cpg.ai.variables.values.chars.ICharValue;
@@ -40,6 +41,7 @@ public class JavaArray extends JavaObject implements IJavaArray {
      */
     @Nullable
     private java.lang.Integer untrackedLength;
+    private boolean fixedLength;     // an array and not a collection
     /**
      * Arrays with more elements do not track them: every element would be copied at every branch.
      */
@@ -76,10 +78,12 @@ public class JavaArray extends JavaObject implements IJavaArray {
      * @return whether {@code a.equals(b)} holds in Java: TRUE or FALSE if known, null if unknown.
      */
     @Nullable
-    static java.lang.Boolean knownEquals(@NotNull IValue a, @NotNull IValue b) {
-        if (a == b) {
-            return java.lang.Boolean.TRUE;
+    public static java.lang.Boolean knownEquals(@NotNull IValue a, @NotNull IValue b) {
+        if (a instanceof ReferenceValue || b instanceof ReferenceValue) {
+            // a reference can stand for several objects, and their classes can override equals
+            return a instanceof ReferenceValue x && b instanceof ReferenceValue y && x.isNull() && y.isNull() ? java.lang.Boolean.TRUE : null;
         }
+        // an unknown value stands for different numbers, also if both sides are the same analysis object
         if (a instanceof INumberValue x && b instanceof INumberValue y) {
             if (x.getInformation() && y.getInformation() && x.getType().getTypeEnum() == y.getType().getTypeEnum()) {
                 return Double.compare(x.getValue(), y.getValue()) == 0;     // boxed equals: NaN equals NaN, 0.0 differs from -0.0
@@ -188,6 +192,54 @@ public class JavaArray extends JavaObject implements IJavaArray {
         copy.kind = CollectionKind.LIST;
         return copy;
     }
+
+    /**
+     * @return the elements, null if they are not known.
+     */
+    @Nullable
+    public List<IValue> getElements() {
+        return values == null ? null : Collections.unmodifiableList(values);
+    }
+
+    /**
+     * Replaces every known element.
+     */
+    public void replaceElements(@NotNull java.util.function.UnaryOperator<IValue> replacement) {
+        if (values != null) {
+            values.replaceAll(replacement);
+        }
+    }
+
+    /**
+     * Joins the elements of two versions of the same array or collection.
+     * @param other the other version.
+     * @param joinElements the join of two elements.
+     * @return an array that stands for both.
+     */
+    @NotNull
+    public JavaArray join(@NotNull JavaArray other, @NotNull java.util.function.BinaryOperator<IValue> joinElements) {
+        JavaArray joined = new JavaArray(innerType != null ? innerType : other.innerType, null);
+        joined.kind = kind;
+        if (values != null && other.values != null && values.size() == other.values.size()) {
+            List<IValue> elements = new ArrayList<>(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                elements.add(joinElements.apply(values.get(i), other.values.get(i)));
+            }
+            joined.setValues(elements);
+        } else if (fixedLength && other.fixedLength && Objects.equals(knownLength(), other.knownLength())) {
+            joined.untrackedLength = knownLength();     // the length of an array never changes
+        }
+        joined.fixedLength = fixedLength && other.fixedLength;
+        return joined;
+    }
+
+    /**
+     * Marks this object as an array, whose length never changes, instead of a collection.
+     */
+    public void setFixedLength() {
+        this.fixedLength = true;
+    }
+
     // ToDo: add explicit information boolean
 
     /**
@@ -214,9 +266,10 @@ public class JavaArray extends JavaObject implements IJavaArray {
         this.innerType = new Type(Type.TypeEnum.VOID);
         for (IValue value : values) {
             if (this.innerType.getTypeEnum() != Type.TypeEnum.VOID) {
-                assert value.getType().equals(this.innerType)
-                        || value.getType().getTypeEnum() == Type.TypeEnum.VOID : "Inconsistent types in array initialization: " + this.innerType
-                                + " and " + value.getType();
+                if (value.getType().getTypeEnum() != Type.TypeEnum.VOID && value.getType().getTypeEnum() != this.innerType.getTypeEnum()) {
+                    this.innerType = new Type(Type.TypeEnum.UNKNOWN);   // e.g. objects and strings
+                    break;
+                }
                 continue;
             }
             if (value.getType().getTypeEnum() != Type.TypeEnum.VOID) {
@@ -234,9 +287,7 @@ public class JavaArray extends JavaObject implements IJavaArray {
                     case ARRAY, LIST -> newValues.add(new JavaArray(innerType.getInnerType()));
                     case FLOAT -> newValues.add(Value.valueFactory(new Type(Type.TypeEnum.FLOAT)));
                     case CHAR -> newValues.add(Value.valueFactory(new Type(Type.TypeEnum.CHAR)));
-                    case VOID -> {
-                    }
-                    default -> throw new UnsupportedOperationException("Array of type " + this.innerType + " not supported");
+                    default -> newValues.add(value);
                 }
             } else {
                 newValues.add(value);
@@ -291,11 +342,12 @@ public class JavaArray extends JavaObject implements IJavaArray {
             return new VoidValue();
         }
         return switch (innerType.getTypeEnum()) {
-            case INT, LONG, FLOAT, CHAR, BOOLEAN, STRING, OBJECT -> {
+            case INT, LONG, FLOAT, CHAR, BOOLEAN, STRING -> {
                 IValue value = Value.valueFactory(innerType);
                 value.setInitialValue();
                 yield value;
             }
+            case OBJECT, ARRAY, LIST -> ReferenceValue.nullReference();
             default -> new VoidValue();
         };
     }
@@ -649,14 +701,6 @@ public class JavaArray extends JavaObject implements IJavaArray {
             case "collect", "toList" -> {
                 return shallowCopy();
             }
-            case "findFirst" -> {
-                if (values != null) {
-                    if (!values.isEmpty()) {
-                        return values.getFirst();
-                    }
-                }
-                return new VoidValue();
-            }
             case "forEach" -> {
                 // the lambda is not executed: it may change the elements
                 setValues(null);
@@ -670,8 +714,7 @@ public class JavaArray extends JavaObject implements IJavaArray {
                     if (index.getInformation()) {
                         int idx = (int) index.getValue();
                         if (idx >= 0 && idx < values.size()) {
-                            assert paramVars.getLast().getType().equals(innerType);
-                            values.set(idx, paramVars.getLast());
+                            return values.set(idx, paramVars.getLast());
                         } else {
                             setValues(null); // no information
                         }
@@ -679,7 +722,7 @@ public class JavaArray extends JavaObject implements IJavaArray {
                         setValues(null); // no information
                     }
                 }
-                return new VoidValue();
+                return unknownElement();    // the previous element
             }
             case "offer" -> {
                 assert paramVars.size() == 1;
@@ -782,12 +825,14 @@ public class JavaArray extends JavaObject implements IJavaArray {
             JavaArray copy = new JavaArray(innerType);
             copy.kind = kind;
             copy.untrackedLength = untrackedLength;
+            copy.fixedLength = fixedLength;
             copiedObjects.put(this, copy);
             return copy;
         }
         List<IValue> newValues = new ArrayList<>();
         JavaArray copy = new JavaArray(innerType, newValues);
         copy.kind = kind;
+        copy.fixedLength = fixedLength;
         copiedObjects.put(this, copy);
         for (IValue value : values) {
             newValues.add(value.copy(copiedObjects));
@@ -831,7 +876,9 @@ public class JavaArray extends JavaObject implements IJavaArray {
 
     @Override
     public void setToUnknown() {
+        java.lang.Integer length = fixedLength ? knownLength() : null;
         setValues(null);
+        untrackedLength = length;
     }
 
     @Override

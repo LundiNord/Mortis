@@ -146,3 +146,62 @@ Paths are relative to `src/main/java/de/jplag/java_cpg/`.
 - [x] Switch expressions (not translated by CPG): a declaration took a value left on the stack by an earlier statement, an assignment stopped the analysis **[repro]**
 - [x] Initializer blocks left values on the value stack of the code that ran next **[repro]**
 - [x] Calls ran the method CPG resolved, not the override of the object's class (a superclass method calling an overridden one; interface default methods in no fixed order) **[repro]**
+
+## Soundness audit against real Java
+
+Found by running small programs with real Java and comparing: no line that Java executes may be reported dead
+(`SoundnessTest`, programs in `src/test/resources/java/ai/soundness/`). 111 of the first 254 programs failed before the fixes.
+In brackets: one example program.
+
+### Control flow
+- [x] `finally` is skipped after a `return` or an exception in the try block (`finallyReturnValue`, `finallyAfterThrow`)
+- [x] The state at an early `return` is dropped: changes made before it are lost for the caller (`ifReturnState`, `loopReturnState`)
+- [x] The right operand of `&&` and `||` always runs, also when Java skips it (`scInc`, `scAssign`)
+- [x] Exceptions thrown in a branch of a called method lose the state of the branch (`throwFromElse`)
+- [x] `catch`: the state at exception points only covers the variables of the caller, not the heap (`throwInCallee`)
+- [x] A receiver that may be null is not considered to throw (`npeCatch`, `maybeNull`)
+- [x] Recursion: the results of the base cases and the changes of inner calls are lost (`recursionBase`, `recursionField`)
+- [x] Side effects in `switch` expressions and `assert` are ignored (`switchExprEffect`, `assertEffect`)
+
+### Classes and objects
+- [x] Static fields are kept per object instead of per class (`staticShared`, `counterId`)
+- [x] Static initializers run when an object is created, not when the class is first used (`staticLazy`, `staticInitOther`)
+- [x] The implicit `super()` call is missing, field initializers run before the superclass constructor (`superImplicit`, `superFieldInit`)
+- [x] Two branches that assign different objects lose aliasing or the class of one of them (`aliasBranch`, `polyBranch`)
+- [x] Aliases created in a loop are lost (`aliasLoop`, `loopRefAlias`)
+- [x] Writes to an array element with unknown index do not reach aliased rows and objects (`arrElemUnknownWrite`)
+- [x] Fields of the outer instance are not found in inner classes (`innerClassOuter`)
+- [x] Enum constants have no state, methods of constant bodies are ignored (`enumMutable`, `enumBodies`)
+- [x] Hidden fields of a superclass share one slot with the field of the subclass (`fieldHiding`)
+
+### Code called by code that is not analyzed
+- [x] Lambdas, method references and anonymous classes never run (`lambdaMut`, `methodRefMut`, `anonMut`)
+- [x] Methods only called from them are reported dead (`lambdaOnlyHelper`)
+- [x] `toString`, `equals`, `compareTo` called by the library have no effect (`toStringImplicit`, `collSort`)
+- [x] Library methods called with their full name or not modelled do not change their arguments (`sortQualified`, `sysArraycopy`)
+- [x] Objects in maps, sets, `Optional`, streams and `Arrays.asList` lose their identity (`mapMut`, `optionalObj`, `asListWrite`)
+
+### Numbers
+- [x] `float` is computed as `double` (`floatEq`, `floatSum`)
+- [x] `==` on boxed numbers compares values instead of references (`boxIdentity`)
+- [x] `i += i++` uses the new instead of the old value of `i` (`compoundStatic`)
+
+### Crashes
+- [x] `Object` variables holding a string or a number in one branch and an object in the other (`instOf`)
+- [x] Arrays with elements of different subclasses (`polyArray`)
+- [x] `NaN` in the set domain (`nan`)
+
+### Found after the rewrite
+With 176 more small programs, and by running the Progpedia submissions with generated input and comparing the executed lines.
+- [x] Nested `?:`: the state after the inner one was lost (`ternaryNested`)
+- [x] Programs of a single letter class name: the class was taken for a type parameter (`overloadObj`, `copyCtor`)
+- [x] Records with an additional constructor (`recordCustomCtor`)
+- [x] `ArrayStoreException`, `ConcurrentModificationException`, a static initializer that throws (`storeExc`, `cme`, `classInitExc`)
+- [x] Iterators of the program that only the library uses (`iterLib`)
+- [x] Methods called by reflection (`reflectCall`)
+- [x] `equals`, `indexOf`, `contains`: two unknown numbers were equal if they were the same analysis object (`sortFields`, `indexOfUnknown`)
+- [x] `get()` on a list of lists returned a new list if the element was not known (`edges`)
+- [x] `peek()` and `poll()` were never null if the size of the queue was not known (`whileRemove`, `bioLoop`)
+- [x] Variables with the same name as a class (`varLikeClass`, `ownNameVar`)
+- [x] AiMethodPass skipped constructors, so that their code was always reported as dead
+- [x] AiMethodPass: static fields kept an old value where paths meet (`methodStaticLoop`, `methodStaticBranch`)
