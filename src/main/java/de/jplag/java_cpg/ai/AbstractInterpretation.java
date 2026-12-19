@@ -2,8 +2,10 @@ package de.jplag.java_cpg.ai;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -11,12 +13,12 @@ import org.jetbrains.annotations.TestOnly;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import de.fraunhofer.aisec.cpg.graph.declarations.Declaration;
+import de.fraunhofer.aisec.cpg.graph.AstNode;
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
-import de.fraunhofer.aisec.cpg.graph.declarations.Namespace;
 import de.fraunhofer.aisec.cpg.graph.declarations.Parameter;
 import de.fraunhofer.aisec.cpg.graph.declarations.Record;
 import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
+import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.Variable;
 import de.jplag.java_cpg.ai.variables.VariableName;
@@ -58,26 +60,49 @@ public class AbstractInterpretation {
     }
 
     /**
-     * Starts the abstract interpretation by running the main method.
-     * @param tud TranslationUnit graph node representing the whole program.
-     * @throws CpgErrorException if the number of classes or namespaces is unexpected.
+     * Analyzes the program that starts in a file. If the file has several main methods, each of them may be started.
+     * @param tud TranslationUnit graph node representing the file with the main method.
+     * @throws CpgErrorException if the file has no main method, e.g. because it is not valid Java.
      */
     public void runMain(@NotNull TranslationUnit tud) {
-        Record mainClass = findMainClass(tud);
-        ClassHierarchy classes = new ClassHierarchy(tud);
-        State end = null;
+        if (!runMains(List.of(tud))) {
+            throw new CpgErrorException("No class with a static main method found in " + tud.getName()
+                    + (findRecords(tud).isEmpty() ? ": it contains no classes or is not valid Java" : ""));
+        }
+    }
+
+    /**
+     * Analyzes the programs that start in the files. Every main method may be started, so only code that none of them
+     * executes is dead. Dead code is removed after all of them were analyzed.
+     * @param files the files of the program.
+     * @return whether there is a main method. If not, nothing was analyzed.
+     */
+    public boolean runMains(@NotNull List<TranslationUnit> files) {
+        Map<Record, Method> mainMethods = new LinkedHashMap<>();
+        for (TranslationUnit file : files) {
+            for (Record record : findRecords(file)) {
+                findMainMethod(record).ifPresent(main -> mainMethods.put(record, main));
+            }
+        }
+        if (mainMethods.isEmpty()) {
+            return false;
+        }
+        ClassHierarchy classes = new ClassHierarchy(files.getFirst());
+        Map<Record, State> ends = new LinkedHashMap<>();
         try {
-            end = runProgram(classes, mainClass);
+            mainMethods.forEach((mainClass, main) -> ends.put(mainClass, runProgram(classes, mainClass, main)));
         } catch (RuntimeException | AssertionError | StackOverflowError e) {
             if (!continueOnError) {
                 throw e;
             }
             logger.warn("The analysis of the program failed, its methods are analyzed independently", e);
+            ends.clear();
             runEveryMethod(classes);
         }
-        exportFields(mainClass, end);
+        mainMethods.keySet().forEach(mainClass -> exportFields(mainClass, ends.get(mainClass)));
         // remove the code detected as dead that no execution reached
         visitedLinesRecorder.applyRemovals();
+        return true;
     }
 
     /**
@@ -85,19 +110,15 @@ public class AbstractInterpretation {
      * exception; null if it never ends.
      */
     @Nullable
-    private State runProgram(@NotNull ClassHierarchy classes, @NotNull Record mainClass) {
+    private State runProgram(@NotNull ClassHierarchy classes, @NotNull Record mainClass, @NotNull Method main) {
         Interpreter interpreter = new Interpreter(classes, visitedLinesRecorder, removeDeadCode, false);
         Interpreter.ExceptionHandler uncaught = interpreter.enterExceptionHandler();
         State end = interpreter.run(new State(), () -> {
             interpreter.calls.ensureInitialized(mainClass);
-            for (Method method : mainClass.getMethods()) {
-                if (method.getName().getLocalName().equals("main") && method.isStatic() && method.hasBody()) {
-                    ReferenceValue arguments = interpreter.allocate(method, "arguments",
-                            HeapObject.ofLibrary("java.lang.String[]", Value.getNewArayValue(new Type(Type.TypeEnum.STRING)), ReferenceValue.none()));
-                    List<IValue> values = method.getParameters().isEmpty() ? List.of() : List.of(arguments);
-                    interpreter.calls.runMethod(method, method, ReferenceValue.none(), new CallInterpreter.Arguments(values, null));
-                }
-            }
+            ReferenceValue arguments = interpreter.allocate(main, "arguments",
+                    HeapObject.ofLibrary("java.lang.String[]", Value.getNewArayValue(new Type(Type.TypeEnum.STRING)), ReferenceValue.none()));
+            List<IValue> values = main.getParameters().isEmpty() ? List.of() : List.of(arguments);
+            interpreter.calls.runMethod(main, main, ReferenceValue.none(), new CallInterpreter.Arguments(values, null));
         });
         interpreter.leaveExceptionHandler(uncaught);
         return end != null ? end : Interpreter.joinStates(uncaught.thrown.values().toArray(State[]::new));
@@ -116,42 +137,34 @@ public class AbstractInterpretation {
         classes.getMethodsWithBody().forEach(method -> runMethod(classes, method));
     }
 
+    /**
+     * @return the classes of the file, also nested ones.
+     */
     @NotNull
-    private static Record findMainClass(@NotNull TranslationUnit tud) {
-        List<Declaration> declarations = new ArrayList<>();
-        List<Declaration> workList = new ArrayList<>(tud.getDeclarations());
-        while (!workList.isEmpty()) {
-            Declaration declaration = workList.removeFirst();
-            declarations.add(declaration);
-            if (declaration instanceof Namespace namespace) {
-                workList.addAll(namespace.getDeclarations());
+    private static List<Record> findRecords(@NotNull TranslationUnit file) {
+        List<Record> records = new ArrayList<>();
+        for (AstNode node : SubgraphWalker.INSTANCE.flattenAST(file, _ -> Boolean.FALSE)) {
+            if (node instanceof Record record && !record.isInferred() && records.stream().noneMatch(r -> r == record)) {
+                records.add(record);
             }
         }
-        declarations = declarations.stream().distinct().toList();
-        if (declarations.stream().filter(x -> x.getClass().equals(Namespace.class)).count() == 1) {
-            // Code in a package
-            return declarations.stream().filter(Namespace.class::isInstance).map(Namespace.class::cast).findFirst()
-                    .flatMap(namespace -> namespace.getDeclarations().stream().filter(Record.class::isInstance).map(Record.class::cast)
-                            .filter(AbstractInterpretation::hasMainMethod).findFirst())
-                    .orElseThrow(() -> new CpgErrorException("No Record with public static main method found in translation unit"));
-        }
-        List<Record> records = declarations.stream().filter(Record.class::isInstance).map(Record.class::cast).toList();
-        if (records.isEmpty()) {
-            throw new CpgErrorException("Unexpected number of classes or namespaces in translation unit generated by cpg"
-                    + declarations.stream().map(Declaration::getClass).map(Class::getName).toList());
-        }
-        List<Record> mainClasses = records.stream().filter(AbstractInterpretation::hasMainMethod).toList();
-        if (mainClasses.isEmpty()) {
-            throw new CpgErrorException("No Record with public static main method found in translation unit");
-        }
-        if (mainClasses.size() > 1) {
-            throw new CpgErrorException("Multiple RecordDeclarations with public static main method found in translation unit");
-        }
-        return mainClasses.getFirst();
+        return records;
     }
 
-    private static boolean hasMainMethod(@NotNull Record record) {
-        return record.getMethods().stream().anyMatch(m -> m.getName().getLocalName().equals("main") && m.isStatic() && m.hasBody());
+    /**
+     * @return the method that the java command starts: main(String[]), or if the class does not have it main().
+     */
+    @NotNull
+    private static Optional<Method> findMainMethod(@NotNull Record record) {
+        List<Method> candidates = record.getMethods().stream()
+                .filter(method -> method.getName().getLocalName().equals("main") && method.isStatic() && method.hasBody()).toList();
+        return candidates.stream().filter(AbstractInterpretation::takesArguments).findFirst()
+                .or(() -> candidates.stream().filter(method -> method.getParameters().isEmpty()).findFirst());
+    }
+
+    private static boolean takesArguments(@NotNull Method main) {
+        // not compared with String[]: the type can also be written as "String args[]" or "String... args"
+        return main.getParameters().size() == 1 && main.getParameters().getFirst().getType().getName().getLocalName().startsWith("String");
     }
 
     /**

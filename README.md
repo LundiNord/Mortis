@@ -49,7 +49,8 @@ Not modeled:
 
 Input requirements:
 
-- exactly one class with a `static void main` method with a body
+- valid Java code: no class is found in a file with syntax errors
+- at least one class with a `static void main` method with a body. If there are several, each of them may be started: only code that none of them executes is dead
 
 ## Usage Example
 

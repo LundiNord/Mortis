@@ -484,6 +484,26 @@ class BugRegressionTest {
         assertEquals(1, numberField(again, "result2"));
     }
 
+    /**
+     * The code that is dead for the main method of one file was removed before the main methods of the other files were
+     * analyzed.
+     */
+    @Test
+    void testMainsInSeveralFiles() throws ParsingException, InterruptedException {
+        java.io.File directory = new java.io.File(
+                java.util.Objects.requireNonNull(getClass().getClassLoader().getResource("java/ai/bugs/mainsInSeveralFiles")).getFile());
+        java.util.List<de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit> files = DeadCodeDetectionTest.translate(Set.of(directory))
+                .getComponents().getFirst().getTranslationUnits();
+        AbstractInterpretation interpretation = new AbstractInterpretation(new VisitedLinesRecorder(), true);
+        assertTrue(interpretation.runMains(files));
+        java.util.List<String> texts = files.stream()
+                .flatMap(file -> de.fraunhofer.aisec.cpg.helpers.SubgraphWalker.INSTANCE.flattenAST(file, _ -> Boolean.FALSE).stream())
+                .filter(de.fraunhofer.aisec.cpg.graph.expressions.Literal.class::isInstance)
+                .map(node -> ((de.fraunhofer.aisec.cpg.graph.expressions.Literal<?>) node).getValue()).filter(String.class::isInstance)
+                .map(String.class::cast).sorted().toList();
+        assertEquals(java.util.List.of("first", "second"), texts);
+    }
+
     /** A case label was compared with itself, so every case of a switch ran; the switch replaced the caller's store. */
     @Test
     void testSwitchCases() throws ParsingException, InterruptedException {

@@ -20,9 +20,6 @@ import de.fraunhofer.aisec.cpg.TranslationConfiguration;
 import de.fraunhofer.aisec.cpg.TranslationManager;
 import de.fraunhofer.aisec.cpg.TranslationResult;
 import de.fraunhofer.aisec.cpg.graph.Component;
-import de.fraunhofer.aisec.cpg.graph.declarations.Method;
-import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
-import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
 import de.fraunhofer.aisec.cpg.passes.ControlDependenceGraphPass;
 import de.fraunhofer.aisec.cpg.passes.ControlFlowSensitiveDFGPass;
 import de.fraunhofer.aisec.cpg.passes.DFGPass;
@@ -93,12 +90,8 @@ public final class DeadCodeCli {
         System.setOut(new PrintStream(OutputStream.nullOutputStream(), false, StandardCharsets.UTF_8));
         try {
             Component comp = result.getComponents().getFirst();
-            // entry points are the classes with a "public static void main" method, whatever the file is called
-            List<TranslationUnit> mainUnits = comp.getTranslationUnits().stream().filter(DeadCodeCli::hasMainMethod).toList();
-            for (TranslationUnit translationUnit : mainUnits) {
-                new AbstractInterpretation(recorder, false).runMain(translationUnit);
-            }
-            if (!mainUnits.isEmpty()) {
+            // entry points are the static main methods, whatever the files and classes are called
+            if (new AbstractInterpretation(recorder, false).runMains(comp.getTranslationUnits())) {
                 // report statements that are never reached in all files, also in files that are never entered
                 comp.getTranslationUnits().forEach(recorder::registerCode);
             }
@@ -106,11 +99,6 @@ public final class DeadCodeCli {
             System.setOut(originalOut);
         }
         return recorder;
-    }
-
-    private static boolean hasMainMethod(@NotNull TranslationUnit translationUnit) {
-        return SubgraphWalker.INSTANCE.flattenAST(translationUnit, _ -> Boolean.FALSE).stream().anyMatch(
-                node -> node instanceof Method method && method.getName().getLocalName().equals("main") && method.isStatic() && method.hasBody());
     }
 
     /**

@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Modifier;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -260,26 +262,55 @@ class SoundnessTest {
         Set<String> markers = new HashSet<>();
         PrintStream originalOut = System.out;
         InputStream originalIn = System.in;
-        for (Input input : INPUTS) {
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            // a new class loader for every run: static fields start again with their initial values
-            try (URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
-                loader.setDefaultAssertionStatus(false);    // like the java command
-                System.setOut(new PrintStream(output, true, StandardCharsets.UTF_8));
-                System.setIn(new ByteArrayInputStream(input.standardInput().getBytes(StandardCharsets.UTF_8)));
-                loader.loadClass("Main").getMethod("main", String[].class).invoke(null, (Object) input.arguments().toArray(String[]::new));
-            } catch (InvocationTargetException _) {
-                // the program ended with an exception: the lines before it were executed
-            } finally {
-                System.setOut(originalOut);
-                System.setIn(originalIn);
-            }
-            Matcher matcher = MARKER.matcher(output.toString(StandardCharsets.UTF_8));
-            while (matcher.find()) {
-                markers.add(matcher.group());
+        for (String mainClass : mainClasses()) {
+            for (Input input : INPUTS) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                // a new class loader for every run: static fields start again with their initial values
+                try (URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
+                    loader.setDefaultAssertionStatus(false);    // like the java command
+                    System.setOut(new PrintStream(output, true, StandardCharsets.UTF_8));
+                    System.setIn(new ByteArrayInputStream(input.standardInput().getBytes(StandardCharsets.UTF_8)));
+                    java.lang.reflect.Method main = loader.loadClass(mainClass).getDeclaredMethod("main", String[].class);
+                    main.setAccessible(true);   // the class does not have to be public
+                    main.invoke(null, (Object) input.arguments().toArray(String[]::new));
+                } catch (InvocationTargetException _) {
+                    // the program ended with an exception: the lines before it were executed
+                } finally {
+                    System.setOut(originalOut);
+                    System.setIn(originalIn);
+                }
+                Matcher matcher = MARKER.matcher(output.toString(StandardCharsets.UTF_8));
+                while (matcher.find()) {
+                    markers.add(matcher.group());
+                }
             }
         }
         return markers;
+    }
+
+    /**
+     * @return the names of the compiled classes that the java command can start.
+     */
+    @NotNull
+    private List<String> mainClasses() throws Exception {
+        List<String> names;
+        try (Stream<Path> files = Files.walk(classes)) {
+            names = files.map(file -> classes.relativize(file).toString()).filter(name -> name.endsWith(".class"))
+                    .map(name -> name.substring(0, name.length() - ".class".length()).replace(File.separatorChar, '.')).sorted().toList();
+        }
+        List<String> mainClasses = new ArrayList<>();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
+            for (String name : names) {
+                for (java.lang.reflect.Method method : loader.loadClass(name).getDeclaredMethods()) {
+                    int modifiers = method.getModifiers();
+                    if (method.getName().equals("main") && Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers)
+                            && List.of(method.getParameterTypes()).equals(List.of(String[].class))) {
+                        mainClasses.add(name);
+                    }
+                }
+            }
+        }
+        return mainClasses;
     }
 
     @NotNull

@@ -2,6 +2,7 @@ package de.jplag.java_cpg.ai;
 
 import static de.jplag.java_cpg.ai.DeadCodeDetectionTest.translate;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.util.Arrays;
@@ -30,6 +31,13 @@ import de.jplag.java_cpg.ai.variables.values.Value;
  * @version 1.0
  */
 public class ProgpediaTests {
+
+    /**
+     * Submissions that are not valid Java: javac reports syntax errors, and the CPG finds no class in them.
+     */
+    private static final Set<String> SUBMISSIONS_WITH_SYNTAX_ERRORS = Set.of("00000039/WRONG_ANSWER/00075_00002", "00000039/WRONG_ANSWER/00075_00005",
+            "00000039/WRONG_ANSWER/00075_00007", "00000039/WRONG_ANSWER/00075_00008", "00000043/ACCEPTED/00015_00004",
+            "00000043/WRONG_ANSWER/00015_00001", "00000043/WRONG_ANSWER/00015_00002", "00000043/WRONG_ANSWER/00015_00003");
 
     @NotNull
     private static AbstractInterpretation interpretFromResource(String resourceDir) throws ParsingException, InterruptedException {
@@ -82,10 +90,18 @@ public class ProgpediaTests {
         if (url == null)
             return Stream.empty();
         File base = new File(Objects.requireNonNull(url).getFile());
-        File[] dirs = base.listFiles(File::isDirectory);
+        File[] dirs = base.listFiles(ProgpediaTests::containsJavaFile);
         if (dirs == null)
             return Stream.empty();
         return Arrays.stream(dirs).map(f -> "java/progpedia/" + problemId + "/" + category + "/" + f.getName() + "/");
+    }
+
+    /**
+     * Other directories are no submissions, e.g. the settings of an IDE.
+     */
+    private static boolean containsJavaFile(@NotNull File directory) {
+        File[] javaFiles = directory.listFiles((_, name) -> name.endsWith(".java"));
+        return javaFiles != null && javaFiles.length > 0;
     }
 
     @ParameterizedTest
@@ -95,6 +111,10 @@ public class ProgpediaTests {
         Value.setUsedIntAiType(IntAiType.DEFAULT);
         Value.setUsedFloatAiType(FloatAiType.DEFAULT);
         Value.setUsedStringAiType(StringAiType.DEFAULT);
+        if (SUBMISSIONS_WITH_SYNTAX_ERRORS.stream().anyMatch(submission -> resourceDir.endsWith(submission + "/"))) {
+            assertThrows(CpgErrorException.class, () -> interpretFromResource(resourceDir));
+            return;
+        }
         AbstractInterpretation interpretation = interpretFromResource(resourceDir);
         VariableStore variableStore = interpretation.getVariables();
         assertNotNull(variableStore);

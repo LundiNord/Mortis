@@ -31,19 +31,14 @@ class AiPass(ctx: TranslationContext) : TranslationResultPass(ctx) {
         AbstractInterpretation.setContinueOnError(continueOnError)
         assert(p0.components.size == 1)
         val comp: Component = p0.components.first()
-        // entry points are the classes with a "public static void main" method, whatever the file is called
-        val mainUnits = comp.translationUnits.filter { tu ->
-            tu.records.any { record -> record.methods.any { it.name.localName == "main" && it.isStatic && it.hasBody() } }
+        // entry points are the static main methods, whatever the files and classes are called
+        val hasMainMethod = try {
+            AbstractInterpretation(visitedLinesRecorder, removeDeadCode).runMains(comp.translationUnits)
+        } catch (t: Throwable) {
+            log.error("AI pass failed", t)
+            throw t
         }
-        for (translationUnit in mainUnits) {
-            runCatching {
-                AbstractInterpretation(visitedLinesRecorder, removeDeadCode).runMain(translationUnit)
-            }.onFailure { t ->
-                log.error("AI pass failed for translation unit: ${translationUnit.name}", t)
-                throw t
-            }
-        }
-        if (mainUnits.isEmpty()) {
+        if (!hasMainMethod) {
             // nothing was executed: no code can be detected as dead
             deadLinesCallback!!.accept(0)
             deadCountCallback!!.accept(0)

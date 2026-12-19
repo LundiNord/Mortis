@@ -206,3 +206,6 @@ With 176 more small programs, and by running the Progpedia submissions with gene
 - [x] AiMethodPass skipped constructors, so that their code was always reported as dead
 - [x] AiMethodPass: static fields kept an old value where paths meet (`methodStaticLoop`, `methodStaticBranch`)
 - [x] Continue on error: after an error only the first line of the method counted as executed, the rest of it and the methods it calls were reported as dead
+- [x] Several classes with a main method in one file were an error (`multipleMains`, `multipleMainsInPackage`)
+- [x] Main methods in several files: code that is dead for the first one was removed before the others were analyzed (`mainsInSeveralFiles`)
+- [x] `main()` next to `main(String[])`: both were executed one after the other, so if the first never ends, the code of the second was dead (`mainOverload`)
