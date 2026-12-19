@@ -205,3 +205,4 @@ With 176 more small programs, and by running the Progpedia submissions with gene
 - [x] Variables with the same name as a class (`varLikeClass`, `ownNameVar`)
 - [x] AiMethodPass skipped constructors, so that their code was always reported as dead
 - [x] AiMethodPass: static fields kept an old value where paths meet (`methodStaticLoop`, `methodStaticBranch`)
+- [x] Continue on error: after an error only the first line of the method counted as executed, the rest of it and the methods it calls were reported as dead

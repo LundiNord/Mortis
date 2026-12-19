@@ -47,8 +47,7 @@ public class CpgAdapter {
     private int deadCodeCount;
 
     /**
-     * Sets if the analysis should try to continue if errors are encountered. The detected dead code will not be correct if
-     * this is true.
+     * Sets if the analysis should try to continue if errors are encountered. It then finds less dead code.
      */
     private static final boolean continueOnError = false;
 

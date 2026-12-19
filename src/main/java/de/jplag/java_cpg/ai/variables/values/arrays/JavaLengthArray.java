@@ -224,18 +224,6 @@ public class JavaLengthArray extends JavaObject implements IJavaArray {
     }
 
     @Override
-    protected boolean canAssignFrom() {
-        return true;
-    }
-
-    @Override
-    protected void assignFrom(@NotNull JavaObject other, @NotNull Map<JavaObject, JavaObject> mapping) {
-        JavaLengthArray otherArray = (JavaLengthArray) other;
-        this.innerType = otherArray.innerType;
-        this.length = otherArray.length == null ? null : (INumberValue) otherArray.length.copy();
-    }
-
-    @Override
     public void setToUnknown() {
         length = Value.getNewIntValue();
     }

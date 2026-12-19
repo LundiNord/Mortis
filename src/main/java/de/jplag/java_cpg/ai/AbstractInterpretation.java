@@ -8,6 +8,8 @@ import java.util.Map;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.TestOnly;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Declaration;
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
@@ -33,6 +35,7 @@ import de.jplag.java_cpg.ai.variables.values.VoidValue;
  */
 public class AbstractInterpretation {
 
+    private static final Logger logger = LoggerFactory.getLogger(AbstractInterpretation.class);
     private static boolean continueOnError = false;
     /**
      * Recorder for visited lines to detect dead methods/classes later.
@@ -61,7 +64,29 @@ public class AbstractInterpretation {
      */
     public void runMain(@NotNull TranslationUnit tud) {
         Record mainClass = findMainClass(tud);
-        Interpreter interpreter = new Interpreter(new ClassHierarchy(tud), visitedLinesRecorder, removeDeadCode, false, continueOnError);
+        ClassHierarchy classes = new ClassHierarchy(tud);
+        State end = null;
+        try {
+            end = runProgram(classes, mainClass);
+        } catch (RuntimeException | AssertionError | StackOverflowError e) {
+            if (!continueOnError) {
+                throw e;
+            }
+            logger.warn("The analysis of the program failed, its methods are analyzed independently", e);
+            runEveryMethod(classes);
+        }
+        exportFields(mainClass, end);
+        // remove the code detected as dead that no execution reached
+        visitedLinesRecorder.applyRemovals();
+    }
+
+    /**
+     * @return the state at the end of the program: of the main method, or if it never ends normally where it ends with an
+     * exception; null if it never ends.
+     */
+    @Nullable
+    private State runProgram(@NotNull ClassHierarchy classes, @NotNull Record mainClass) {
+        Interpreter interpreter = new Interpreter(classes, visitedLinesRecorder, removeDeadCode, false);
         Interpreter.ExceptionHandler uncaught = interpreter.enterExceptionHandler();
         State end = interpreter.run(new State(), () -> {
             interpreter.calls.ensureInitialized(mainClass);
@@ -75,9 +100,20 @@ public class AbstractInterpretation {
             }
         });
         interpreter.leaveExceptionHandler(uncaught);
-        exportFields(mainClass, end != null ? end : Interpreter.joinStates(uncaught.thrown.values().toArray(State[]::new)));
-        // remove the code detected as dead that no execution reached
-        visitedLinesRecorder.applyRemovals();
+        return end != null ? end : Interpreter.joinStates(uncaught.thrown.values().toArray(State[]::new));
+    }
+
+    /**
+     * Replaces the analysis of a whole program after an error: every method may be called, with any values.
+     */
+    private void runEveryMethod(@NotNull ClassHierarchy classes) {
+        for (Record record : classes.getRecords()) {
+            visitedLinesRecorder.recordFirstLineVisited(record);
+            record.getFields().forEach(visitedLinesRecorder::recordCodeVisited);
+        }
+        // the failed analysis may have found dead code in lambdas, which are not executed when single methods are analyzed
+        classes.getLambdas().forEach(visitedLinesRecorder::recordCodeVisited);
+        classes.getMethodsWithBody().forEach(method -> runMethod(classes, method));
     }
 
     @NotNull
@@ -123,7 +159,25 @@ public class AbstractInterpretation {
      * @param method a method with a body.
      */
     public void runSingleMethod(@NotNull Method method) {
-        Interpreter interpreter = new Interpreter(new ClassHierarchy(method), visitedLinesRecorder, removeDeadCode, true, continueOnError);
+        runMethod(new ClassHierarchy(method), method);
+        visitedLinesRecorder.applyRemovals();
+    }
+
+    private void runMethod(@NotNull ClassHierarchy classes, @NotNull Method method) {
+        try {
+            interpretMethod(classes, method);
+        } catch (RuntimeException | AssertionError | StackOverflowError e) {
+            if (!continueOnError) {
+                throw e;
+            }
+            logger.warn("The analysis of the method {} failed, all of its code counts as executed", method.getName(), e);
+            visitedLinesRecorder.recordMethodEntered(method);
+            visitedLinesRecorder.recordCodeVisited(method);
+        }
+    }
+
+    private void interpretMethod(@NotNull ClassHierarchy classes, @NotNull Method method) {
+        Interpreter interpreter = new Interpreter(classes, visitedLinesRecorder, removeDeadCode, true);
         Record owner = method.getRecordDeclaration();
         Interpreter.ExceptionHandler uncaught = interpreter.enterExceptionHandler();
         interpreter.run(new State(), () -> {
@@ -143,7 +197,6 @@ public class AbstractInterpretation {
             interpreter.runFrame(method, method, frame, () -> interpreter.statements.execute(method.getBody()));
         });
         interpreter.leaveExceptionHandler(uncaught);
-        visitedLinesRecorder.applyRemovals();
     }
 
     private void exportFields(@NotNull Record mainClass, @Nullable State end) {
@@ -172,9 +225,9 @@ public class AbstractInterpretation {
     }
 
     /**
-     * If set to true, the abstract interpretation engine will continue execution even if it encounters an error during
-     * execution. This can lead to more imprecise results, but can be useful to still get some results even if the cpg is
-     * not perfect.
+     * Whether the analysis goes on if it fails with an error. It then analyzes every method on its own, and if this also
+     * fails for a method, all code of the method counts as executed. The result is less precise, but live code is still not
+     * reported as dead.
      * @param continueOnError whether to continue on error or not
      */
     public static void setContinueOnError(boolean continueOnError) {

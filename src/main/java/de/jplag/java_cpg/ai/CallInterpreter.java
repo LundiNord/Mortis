@@ -495,10 +495,10 @@ final class CallInterpreter {
         }
         Type returnType = returnType(method);
         State.Frame frame = bindParameters(site, owner, receiver, method.getParameters(), arguments);
-        IValue result = runGuarded(method, () -> interpreter.runFrame(method, site, frame, () -> {
+        IValue result = interpreter.runFrame(method, site, frame, () -> {
             interpreter.recorder.recordMethodEntered(method);
             interpreter.statements.execute(method.getBody());
-        }));
+        });
         return Types.isVoid(returnType) ? ReferenceValue.anything() : interpreter.convert(result, returnType);
     }
 
@@ -517,28 +517,6 @@ final class CallInterpreter {
     @NotNull
     private static Arguments withoutFirst(@NotNull Arguments arguments) {
         return new Arguments(arguments.values().subList(1, arguments.values().size()), null);
-    }
-
-    /**
-     * Runs a method; if the analysis fails inside of it and should go on, the method has unknown effects.
-     */
-    @NotNull
-    private IValue runGuarded(@NotNull Function function, @NotNull Supplier<IValue> run) {
-        if (!interpreter.continueOnError) {
-            return run.get();
-        }
-        State before = state().copy();
-        try {
-            return run.get();
-        } catch (PathEndException e) {
-            throw e;
-        } catch (RuntimeException | AssertionError | StackOverflowError _) {
-            interpreter.state = before;
-            interpreter.recorder.recordLinesVisited(function);
-            interpreter.forgetHeap();
-            interpreter.mayThrow(UNKNOWN_EXCEPTION);
-            return ReferenceValue.anything();
-        }
     }
 
     /**
@@ -683,13 +661,13 @@ final class CallInterpreter {
                 frame.locals.putIfAbsent(key.substring(LOCAL.length()), value);
             }
         });
-        return runGuarded(function, () -> interpreter.runFrame(lambda, site, frame, () -> {
+        return interpreter.runFrame(lambda, site, frame, () -> {
             if (isStatement(function.getBody())) {
                 interpreter.statements.execute((Expression) function.getBody());
             } else {
                 interpreter.returnValue(interpreter.expressions.evaluate((Expression) function.getBody()));
             }
-        }));
+        });
     }
 
     private static boolean isStatement(@Nullable Node body) {
@@ -988,7 +966,7 @@ final class CallInterpreter {
         boolean compact = isRecord && isCompactConstructor(constructor);
         State.Frame frame = compact ? compactConstructorFrame(record, self, arguments)
                 : bindParameters(site, record, self, constructor.getParameters(), arguments);
-        runGuarded(constructor, () -> interpreter.runFrame(constructor, site, frame, () -> {
+        interpreter.runFrame(constructor, site, frame, () -> {
             interpreter.recorder.recordMethodEntered(constructor);
             interpreter.visit(constructor);
             List<Expression> statements = constructor.getBody() instanceof Block block ? new ArrayList<>(block.getStatements())
@@ -1019,7 +997,7 @@ final class CallInterpreter {
             if (compact) {
                 assignComponents(record, null);
             }
-        }));
+        });
     }
 
     private static boolean isConstructorCall(@NotNull Construction construction) {

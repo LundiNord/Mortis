@@ -1,9 +1,7 @@
 package de.jplag.java_cpg.ai.variables;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,7 +24,6 @@ public class Variable {
 
     private final VariableName name;
     private IValue value;
-    private List<ChangeRecorder> changeRecorders = new ArrayList<>();
 
     /**
      * A variable is a named value.
@@ -65,7 +62,6 @@ public class Variable {
     public Variable(@NotNull Variable variable) {
         this.name = variable.name;
         this.value = variable.value.copy();
-        this.changeRecorders = variable.changeRecorders;    // no deep copy
     }
 
     /**
@@ -76,7 +72,6 @@ public class Variable {
     public Variable(@NotNull Variable variable, Map<JavaObject, JavaObject> copiedObjects) {
         this.name = variable.name;
         this.value = variable.value.copy(copiedObjects);
-        this.changeRecorders = variable.changeRecorders;
     }
 
     /**
@@ -87,50 +82,19 @@ public class Variable {
     }
 
     /**
-     * Triggers change recording.
      * @return The value of this variable.
      */
     public IValue getValue() {
-        // trigger change recording because returned value could be modified outside.
-        // ToDo: only trigger when actual changes happen
-        for (ChangeRecorder changeRecorder : changeRecorders) {
-            changeRecorder.recordChange(this);
-        }
         return value;
     }
 
     /**
-     * Reads the value without recording a change: for bookkeeping that neither changes the value nor hands it out to code
-     * that might.
-     * @return The value of this variable.
-     */
-    public IValue peekValue() {
-        return value;
-    }
-
-    /**
-     * Set the value of this variable. Triggers change recording.
+     * Set the value of this variable.
      * @param value the new value for this variable.
      */
     public void setValue(IValue value) {
         assert value != null;
         this.value = value;
-        for (ChangeRecorder changeRecorder : changeRecorders) {
-            changeRecorder.recordChange(this);
-        }
-    }
-
-    /**
-     * Takes over the value of another variable, keeping the objects of this variable (see
-     * {@link VariableStore#assignFrom(VariableStore)}).
-     * @param other the variable whose value is taken over.
-     * @param mapping objects of the other variable mapped to the corresponding objects of this variable.
-     */
-    public void assignFrom(@NotNull Variable other, @NotNull Map<JavaObject, JavaObject> mapping) {
-        // not a change of the program: copies of a store share the change recorders of their variables, so every change
-        // made in the other store was recorded when it happened. Recording here marked every variable as changed when an
-        // if inside a loop joined its branches, and the loop then forgot all values.
-        this.value = JavaObject.reconcile(this.value, other.value, mapping);
     }
 
     /**
@@ -149,7 +113,6 @@ public class Variable {
      * @param visited set of already visited JavaObjects to handle cyclic references.
      */
     public void merge(@NotNull Variable other, Set<JavaObject> visited) {
-        assert this.changeRecorders.equals(other.changeRecorders);
         assert other.name.equals(this.name);
         if (this.value instanceof NullValue && !(other.value instanceof NullValue)) {
             if (other.value instanceof IStringValue) {
@@ -180,9 +143,6 @@ public class Variable {
         } else {
             value.setToUnknown(visited);
         }
-        for (ChangeRecorder changeRecorder : changeRecorders) {
-            changeRecorder.recordChange(this);
-        }
     }
 
     /**
@@ -198,34 +158,10 @@ public class Variable {
      */
     public void setInitialValue(Set<IJavaObject> visited) {
         value.setInitialValue(visited);
-        for (ChangeRecorder changeRecorder : changeRecorders) {
-            changeRecorder.recordChange(this);
-        }
-    }
-
-    /**
-     * @param changeRecorder the change recorder to add. It will be notified on value changes.
-     */
-    public void addChangeRecorder(ChangeRecorder changeRecorder) {
-        this.changeRecorders.add(changeRecorder);
     }
 
     /**
      * @return the last added change recorder. It is removed from this variable.
      */
-    /**
-     * @param changeRecorder a change recorder to stop notifying; variables that do not have it are ignored.
-     */
-    public void removeChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
-        this.changeRecorders.removeIf(recorder -> recorder == changeRecorder);
-    }
-
-    /**
-     * @return the last change recorder, which is removed.
-     */
-    public ChangeRecorder removeLastChangeRecorder() {
-        assert !this.changeRecorders.isEmpty();
-        return this.changeRecorders.removeLast();
-    }
 
 }

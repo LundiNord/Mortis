@@ -3,6 +3,7 @@ package de.jplag.java_cpg.ai;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -29,11 +30,14 @@ import javax.tools.ToolProvider;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import de.fraunhofer.aisec.cpg.graph.ExtensionsKt;
+import de.fraunhofer.aisec.cpg.graph.Node;
+import de.fraunhofer.aisec.cpg.graph.declarations.Declaration;
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.fraunhofer.aisec.cpg.graph.declarations.TranslationUnit;
 import de.jplag.java_cpg.ai.variables.values.Value;
@@ -138,7 +142,80 @@ class SoundnessTest {
         if (!wronglyDead.isEmpty()) {
             problems.add("single methods: lines " + wronglyDead + " are executed, but reported as dead");
         }
+        problems.addAll(problemsAfterErrors(translationUnit, executed));
         assertEquals(List.of(), problems);
+    }
+
+    /**
+     * Lets the analysis fail at a line, like an error in the analysis would.
+     */
+    private static final class FailingRecorder extends VisitedLinesRecorder {
+        private final int failingLine;
+        private final boolean failsOnce;
+        private int failures;
+
+        private FailingRecorder(int failingLine, boolean failsOnce) {
+            this.failingLine = failingLine;
+            this.failsOnce = failsOnce;
+        }
+
+        @Override
+        public void recordLinesVisited(@NotNull Node node) {
+            super.recordLinesVisited(node);
+            boolean isFailingLine = node.getLocation() != null && node.getLocation().getRegion().startLine == failingLine;
+            if (isFailingLine && !(failsOnce && failures > 0)) {
+                failures++;
+                throw new IllegalStateException("test: the analysis fails at line " + failingLine);
+            }
+        }
+    }
+
+    /**
+     * Lets the analysis fail at every line it visits and continue after the error.
+     */
+    @NotNull
+    private static List<String> problemsAfterErrors(@NotNull TranslationUnit translationUnit, @NotNull Set<Integer> executed) {
+        VisitedLinesRecorder complete = new VisitedLinesRecorder();
+        new AbstractInterpretation(complete, false).runMain(translationUnit);
+        Set<Integer> visited = new TreeSet<>();
+        complete.getVisitedLines().values().forEach(visited::addAll);
+        List<String> problems = new ArrayList<>();
+        AbstractInterpretation.setContinueOnError(true);
+        try {
+            for (int line : visited) {
+                for (boolean failsOnce : new boolean[] {true, false}) {
+                    FailingRecorder recorder = new FailingRecorder(line, failsOnce);
+                    new AbstractInterpretation(recorder, false).runMain(translationUnit);
+                    recorder.registerCode(translationUnit);
+                    Set<Integer> wronglyDead = new TreeSet<>();
+                    recorder.getDeadLines().values().forEach(wronglyDead::addAll);
+                    wronglyDead.retainAll(executed);
+                    if (!wronglyDead.isEmpty()) {
+                        problems.add("error at line " + line + ": lines " + wronglyDead + " are executed, but reported as dead");
+                    }
+                    if (recorder.failures > 0) {
+                        problems.addAll(removedDeclarations(translationUnit, recorder, line));
+                    }
+                }
+            }
+        } finally {
+            AbstractInterpretation.setContinueOnError(false);
+        }
+        return problems;
+    }
+
+    /**
+     * @return the classes and methods that {@link AiPass} would remove: none after an error, as everything may be used.
+     */
+    @NotNull
+    private static List<String> removedDeclarations(@NotNull TranslationUnit translationUnit, @NotNull VisitedLinesRecorder recorder, int line) {
+        List<Declaration> declarations = new ArrayList<>(ExtensionsKt.getRecords(translationUnit));
+        ExtensionsKt.getMethods(translationUnit).stream().filter(Method::hasBody).forEach(declarations::add);
+        return declarations.stream().filter(declaration -> !declaration.isInferred() && declaration.getLocation() != null).filter(declaration -> {
+            var location = declaration.getLocation();
+            return recorder.checkIfCompletelyDead(location.getArtifactLocation().getUri(), location.getRegion().startLine,
+                    location.getRegion().getEndLine());
+        }).map(declaration -> "error at line " + line + ": " + declaration.getName() + " would be removed").toList();
     }
 
     /**
@@ -156,6 +233,16 @@ class SoundnessTest {
         Set<Integer> dead = new TreeSet<>();
         recorder.getDeadLines().values().forEach(dead::addAll);
         return dead;
+    }
+
+    @Test
+    void testErrorsAreReportedByDefault() throws Exception {
+        URL directory = Objects.requireNonNull(getClass().getClassLoader().getResource("java/ai/soundness/methodStaticBranch"));
+        TranslationUnit translationUnit = DeadCodeDetectionTest.translate(Set.of(Path.of(directory.toURI()).toFile())).getComponents().getFirst()
+                .getTranslationUnits().getFirst();
+        int line = 5;   // the if in the called method
+        AbstractInterpretation interpretation = new AbstractInterpretation(new FailingRecorder(line, true), false);
+        assertThrows(IllegalStateException.class, () -> interpretation.runMain(translationUnit));
     }
 
     /**

@@ -51,15 +51,12 @@ final class Interpreter {
      * Only one method is analyzed, the methods it calls have unknown effects.
      */
     final boolean singleMethod;
-    final boolean continueOnError;
 
-    Interpreter(@NotNull ClassHierarchy classes, @NotNull VisitedLinesRecorder recorder, boolean removeDeadCode, boolean singleMethod,
-            boolean continueOnError) {
+    Interpreter(@NotNull ClassHierarchy classes, @NotNull VisitedLinesRecorder recorder, boolean removeDeadCode, boolean singleMethod) {
         this.classes = classes;
         this.recorder = recorder;
         this.deadCode = new DeadCodeRemover(recorder, removeDeadCode);
         this.singleMethod = singleMethod;
-        this.continueOnError = continueOnError;
         this.statements = new StatementInterpreter(this);
         this.expressions = new ExpressionInterpreter(this);
         this.calls = new CallInterpreter(this);

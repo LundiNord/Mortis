@@ -10,7 +10,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import de.fraunhofer.aisec.cpg.graph.declarations.Method;
-import de.jplag.java_cpg.ai.variables.ChangeRecorder;
 import de.jplag.java_cpg.ai.variables.Scope;
 import de.jplag.java_cpg.ai.variables.Type;
 import de.jplag.java_cpg.ai.variables.Variable;
@@ -92,35 +91,6 @@ public class JavaObject extends Value implements IJavaObject {
     }
 
     /**
-     * Starts recording changes of the fields of this object (not of objects they refer to).
-     * @param changeRecorder the recorder to notify.
-     */
-    public void addFieldChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
-        if (fields != null) {
-            fields.addChangeRecorder(changeRecorder);
-        }
-    }
-
-    /**
-     * Stops recording changes of the fields of this object.
-     * @param changeRecorder the recorder.
-     */
-    public void removeFieldChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
-        if (fields != null) {
-            fields.removeChangeRecorder(changeRecorder);
-        }
-    }
-
-    /**
-     * @param name a field name.
-     * @return the variable of the field, null if there is none.
-     */
-    @Nullable
-    public Variable getFieldVariable(@NotNull VariableName name) {
-        return fields == null ? null : fields.getVariable(name);
-    }
-
-    /**
      * @param field Sets a new field variable in this object.
      */
     public void setField(@NotNull Variable field) {
@@ -197,56 +167,6 @@ public class JavaObject extends Value implements IJavaObject {
         copiedObjects.put(this, newObject);
         newObject.fields = new Scope(this.fields, copiedObjects);
         return newObject;
-    }
-
-    /**
-     * Returns the value that should replace {@code own} when the state of another store is taken over: objects of the other
-     * store are mapped to the objects of this store and updated in place, so that their identity is kept.
-     * @param own the current value; may be null.
-     * @param other the value to take over.
-     * @param mapping objects of the other store mapped to the corresponding objects of this store.
-     * @return the value to store.
-     */
-    @NotNull
-    public static IValue reconcile(@Nullable IValue own, @NotNull IValue other, @NotNull Map<JavaObject, JavaObject> mapping) {
-        if (!(other instanceof JavaObject otherObject)) {
-            return other;
-        }
-        JavaObject mapped = mapping.get(otherObject);
-        if (mapped != null) {
-            return mapped;
-        }
-        if (own instanceof JavaObject ownObject && ownObject.getClass() == otherObject.getClass() && ownObject.canAssignFrom()
-                && !mapping.containsValue(ownObject)) {
-            mapping.put(otherObject, ownObject);
-            ownObject.assignFrom(otherObject, mapping);
-            return ownObject;
-        }
-        mapping.put(otherObject, otherObject);
-        return otherObject;
-    }
-
-    /**
-     * @return whether {@link #assignFrom(JavaObject, Map)} can take over the complete state of another object of the same
-     * class. Subclasses with own state must override both methods.
-     */
-    protected boolean canAssignFrom() {
-        return getClass() == JavaObject.class;
-    }
-
-    /**
-     * Takes over the state of another object of the same class in place.
-     * @param other the object whose state is taken over.
-     * @param mapping objects of the other store mapped to the corresponding objects of this store.
-     */
-    protected void assignFrom(@NotNull JavaObject other, @NotNull Map<JavaObject, JavaObject> mapping) {
-        if (other.fields == null) {
-            this.fields = null;
-        } else if (this.fields == null) {
-            this.fields = other.fields;
-        } else {
-            this.fields.assignFrom(other.fields, mapping);
-        }
     }
 
     @Override

@@ -21,6 +21,9 @@ and `LibraryInterpreter` (everything from the Java library). The `State` holds t
 (`HeapObject`); variables hold references to them, so that two variables can share an object. Where paths of the program
 meet, their states are joined; loops and recursion are repeated until the state does not change anymore.
 
+If the analysis fails with an error, the error is thrown. With `AbstractInterpretation.setContinueOnError(true)` it is logged,
+and every method is analyzed on its own instead. This finds less dead code, but still does not report live code.
+
 ## Supported language features
 
 The goal is to never report code as dead that Java can execute. Where the analysis does not know what happens, it continues

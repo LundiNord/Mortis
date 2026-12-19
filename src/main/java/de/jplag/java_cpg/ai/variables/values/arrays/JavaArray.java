@@ -792,29 +792,6 @@ public class JavaArray extends JavaObject implements IJavaArray {
         return copy(new IdentityHashMap<>());
     }
 
-    @Override
-    protected boolean canAssignFrom() {
-        return true;
-    }
-
-    @Override
-    protected void assignFrom(@NotNull JavaObject other, @NotNull Map<JavaObject, JavaObject> mapping) {
-        JavaArray otherArray = (JavaArray) other;
-        this.innerType = otherArray.innerType;
-        this.kind = otherArray.kind;
-        if (otherArray.values == null) {
-            setValues(null);
-            this.untrackedLength = otherArray.untrackedLength;
-            return;
-        }
-        List<IValue> newValues = new ArrayList<>();
-        for (int i = 0; i < otherArray.values.size(); i++) {
-            IValue own = this.values != null && i < this.values.size() ? this.values.get(i) : null;
-            newValues.add(JavaObject.reconcile(own, otherArray.values.get(i), mapping));
-        }
-        setValues(newValues);
-    }
-
     @NotNull
     @Override
     public JavaArray copy(Map<JavaObject, JavaObject> copiedObjects) {

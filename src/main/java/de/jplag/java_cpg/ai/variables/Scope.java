@@ -1,15 +1,12 @@
 package de.jplag.java_cpg.ai.variables;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import de.jplag.java_cpg.ai.variables.values.IJavaObject;
 import de.jplag.java_cpg.ai.variables.values.JavaObject;
@@ -50,25 +47,6 @@ public class Scope {
     /**
      * Default constructor.
      */
-    /**
-     * Overwrites the variables of this scope with those of another scope, keeping the objects of this scope (see
-     * {@link VariableStore#assignFrom(VariableStore)}).
-     * @param other the scope whose state is taken over.
-     * @param mapping objects of the other scope mapped to the corresponding objects of this scope.
-     */
-    public void assignFrom(@NotNull Scope other, @NotNull Map<JavaObject, JavaObject> mapping) {
-        HashMap<VariableName, Variable> newVariables = new HashMap<>();
-        for (Map.Entry<VariableName, Variable> entry : other.variables.entrySet()) {
-            Variable own = this.variables.get(entry.getKey());
-            if (own == null) {
-                newVariables.put(entry.getKey(), entry.getValue());
-            } else {
-                own.assignFrom(entry.getValue(), mapping);
-                newVariables.put(entry.getKey(), own);
-            }
-        }
-        this.variables = newVariables;
-    }
 
     public Scope() {
         // empty
@@ -149,45 +127,6 @@ public class Scope {
         for (Variable variable : variables.values()) {
             variable.setInitialValue(visited);
         }
-    }
-
-    /**
-     * Starts recording changes to all variables.
-     * @param changeRecorder the ChangeRecorder to notify on changes.
-     */
-    public void addChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
-        for (Map.Entry<VariableName, Variable> entry : variables.entrySet()) {
-            entry.getValue().addChangeRecorder(changeRecorder);
-        }
-    }
-
-    /**
-     * Stops notifying the given recorder; variables that were added after it are ignored.
-     * @param changeRecorder the recorder.
-     */
-    public void removeChangeRecorder(@NotNull ChangeRecorder changeRecorder) {
-        for (Variable variable : variables.values()) {
-            variable.removeChangeRecorder(changeRecorder);
-        }
-    }
-
-    /**
-     * Stops recording changes to all variables and returns the ChangeRecorder. If addChangeRecorder() was not called
-     * before, null is returned.
-     * @return the ChangeRecorder that was removed, or null if no recorders existed.
-     */
-    @Nullable
-    public ChangeRecorder removeLastChangeRecorder() {
-        List<ChangeRecorder> recorders = new ArrayList<>();
-        for (Map.Entry<VariableName, Variable> entry : variables.entrySet()) {
-            recorders.add(entry.getValue().removeLastChangeRecorder());
-        }
-        if (recorders.isEmpty()) {
-            return null;
-        }
-        ChangeRecorder first = recorders.getFirst();
-        assert recorders.stream().allMatch(r -> r == first);
-        return first;
     }
 
 }

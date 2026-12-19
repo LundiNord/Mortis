@@ -24,6 +24,7 @@ import de.fraunhofer.aisec.cpg.graph.declarations.Method;
 import de.fraunhofer.aisec.cpg.graph.declarations.Parameter;
 import de.fraunhofer.aisec.cpg.graph.declarations.Record;
 import de.fraunhofer.aisec.cpg.graph.expressions.Expression;
+import de.fraunhofer.aisec.cpg.graph.expressions.Lambda;
 import de.fraunhofer.aisec.cpg.graph.types.Type;
 import de.fraunhofer.aisec.cpg.helpers.SubgraphWalker;
 
@@ -48,6 +49,8 @@ final class ClassHierarchy {
     private final List<Record> records = new ArrayList<>();
     private final Map<String, Class<?>> libraryClasses = new HashMap<>();
     private final Map<Record, List<Record>> supertypes = new IdentityHashMap<>();
+    private final List<Method> methodsWithBody = new ArrayList<>();
+    private final List<Lambda> lambdas = new ArrayList<>();
     private final Set<Node> knownFunctions = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
@@ -62,6 +65,12 @@ final class ClassHierarchy {
             return;
         }
         for (AstNode child : SubgraphWalker.INSTANCE.flattenAST(astRoot, _ -> Boolean.FALSE)) {
+            if (child instanceof Method method && method.hasBody() && methodsWithBody.stream().noneMatch(m -> m == method)) {
+                methodsWithBody.add(method);
+            }
+            if (child instanceof Lambda lambda) {
+                lambdas.add(lambda);
+            }
             if (child instanceof Record record && !record.isInferred() && record.getLocation() != null) {
                 if (records.stream().anyMatch(r -> r == record)) {
                     continue;
@@ -80,6 +89,19 @@ final class ClassHierarchy {
     @NotNull
     List<Record> getRecords() {
         return records;
+    }
+
+    /**
+     * @return the methods and constructors of all classes, also of anonymous ones.
+     */
+    @NotNull
+    List<Method> getMethodsWithBody() {
+        return methodsWithBody;
+    }
+
+    @NotNull
+    List<Lambda> getLambdas() {
+        return lambdas;
     }
 
     /**

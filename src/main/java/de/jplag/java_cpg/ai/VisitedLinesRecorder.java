@@ -113,6 +113,24 @@ public class VisitedLinesRecorder {
     }
 
     /**
+     * Records that the node and everything inside it may be executed: for code that was not analyzed.
+     * @param code the code.
+     */
+    public void recordCodeVisited(@NotNull AstNode code) {
+        visitedNodes.addAll(SubgraphWalker.INSTANCE.flattenAST(code, _ -> Boolean.FALSE));
+        visitedNodes.add(code);
+        if (code.getLocation() == null) {
+            return;
+        }
+        Region region = regionOf(code);
+        Set<Integer> lines = visitedLines.computeIfAbsent(region.uri(), _ -> new HashSet<>());
+        for (int line = region.startLine(); line <= region.endLine(); line++) {
+            lines.add(line);
+        }
+        possibleLines.computeIfAbsent(region.uri(), VisitedLinesRecorder::countLinesInFile);
+    }
+
+    /**
      * @param node record the first line visited in the given node
      */
     public void recordFirstLineVisited(@Nullable Node node) {
