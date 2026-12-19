@@ -1146,7 +1146,10 @@ final class ExpressionInterpreter {
 
     // ------------------ Arrays ------------------//
 
-    @NotNull
+    /**
+     * @return the type of the elements, or null if the type is not known to be an array.
+     */
+    @Nullable
     private static Type elementType(@Nullable Type arrayType) {
         return arrayType instanceof PointerType pointer ? pointer.getElementType() : null;
     }
